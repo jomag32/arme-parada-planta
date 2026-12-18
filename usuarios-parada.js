@@ -9,6 +9,35 @@ const FALLOS_VENTANA_MS = 15 * 60 * 1000;
 
 export const normalizarClave = (c) => String(c ?? "").normalize("NFC").trim();
 
+const normalizarLegajo = (l) => { const s = String(l ?? "").trim(); return /^\d+$/.test(s) ? String(Number(s)) : s.toUpperCase(); };
+
+/**
+ * Contraseñas de respaldo del entorno (Render), igual que HyS: HYS_PWD_<legajo> y HYS_LOGIN_PASSWORDS.
+ * Nunca se exponen al navegador ni a los logs.
+ */
+export function leerClavesEntorno(env = process.env) {
+  const m = new Map();
+  if (env.HYS_LOGIN_PASSWORDS) {
+    try {
+      for (const [l, c] of Object.entries(JSON.parse(env.HYS_LOGIN_PASSWORDS))) if (normalizarClave(c)) m.set(normalizarLegajo(l), normalizarClave(c));
+    } catch (e) { console.warn("HYS_LOGIN_PASSWORDS no es un JSON válido; se ignora"); }
+  }
+  for (const [k, v] of Object.entries(env)) {
+    const x = /^HYS_PWD_(.+)$/.exec(k);
+    if (x && normalizarClave(v)) m.set(normalizarLegajo(x[1]), normalizarClave(v));
+  }
+  return m;
+}
+
+/** Contraseña efectiva: x_hys_password de Odoo si no está vacío; si no, la de respaldo del entorno para su legajo. */
+export function claveEfectiva(u, envMap = leerClavesEntorno()) {
+  const crudo = u?.x_hys_password;
+  const deOdoo = (crudo === false || crudo == null) ? "" : normalizarClave(crudo);
+  if (deOdoo) return deOdoo;
+  const legajo = normalizarLegajo(u?.x_legajo || "");
+  return legajo ? (envMap.get(legajo) || "") : "";
+}
+
 const b64 = (b) => Buffer.from(b).toString("base64url");
 const igualSeguro = (a, b) => {
   const ha = crypto.createHash("sha256").update(String(a), "utf8").digest();
@@ -137,9 +166,8 @@ export function crearGestorAcceso(fuente, opciones = {}) {
       if (bloqueado(id)) throw new ErrorAcceso(429, "Demasiados intentos fallidos. Esperá unos minutos.");
       const u = await fuente.buscarPorId(id);
       if (!u) throw new ErrorAcceso(403, "Este usuario no está activo o no tiene acceso a Parada de planta.");
-      const cruda = u.x_hys_password;
-      const esperada = cruda === false || cruda == null ? "" : normalizarClave(cruda);
-      if (!esperada) throw new ErrorAcceso(403, "Este usuario no tiene contraseña de app configurada en Odoo.");
+      const esperada = claveEfectiva(u);
+      if (!esperada) throw new ErrorAcceso(403, "Este usuario no tiene contraseña de app configurada.");
       const dada = normalizarClave(clave);
       if (!dada || !igualSeguro(dada, esperada)) {
         registrarFallo(id);
@@ -159,8 +187,7 @@ export function crearGestorAcceso(fuente, opciones = {}) {
       if (!Number.isInteger(p?.i) || !(p.e > ahora())) return null;
       const u = await fuente.buscarPorId(p.i);
       if (!u) return null;
-      const cruda = u.x_hys_password;
-      const esperada = cruda === false || cruda == null ? "" : normalizarClave(cruda);
+      const esperada = claveEfectiva(u);
       if (!esperada) return null;
       const esperadaFirma = firmar(datos, llave(u.id, esperada));
       if (!igualSeguro(firma, esperadaFirma)) return null;
