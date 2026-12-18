@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#163f8b">
+<title>Ficha de Diagnóstico y Puesta en Marcha · Parada de Planta (vista previa)</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<div class="banner-preview" role="note">
+  <strong>VISTA PREVIA</strong> · Los datos se guardan solo en este navegador. El guardado en Odoo <u>no está conectado</u>.
+</div>
+
+<header class="topbar">
+  <div class="marca">
+    <span class="logo" aria-hidden="true">ARME</span>
+    <div>
+      <div class="marca-titulo">Parada de Planta 2026-2027</div>
+      <div class="marca-sub">Mantenimiento · Fábrica</div>
+    </div>
+  </div>
+  <nav class="tabs" aria-label="Secciones">
+    <a href="#inicio" data-tab="inicio">Inicio</a>
+    <a href="#ficha" data-tab="ficha">Nueva ficha</a>
+    <a href="#registro" data-tab="registro">Registro</a>
+    <a href="#rodrigo" data-tab="rodrigo">Rodrigo</a>
+  </nav>
+</header>
+
+<main id="app" tabindex="-1"></main>
+
+<footer class="pie">
+  Nota: completar una ficha por cada equipo intervenido. Archivar junto a la Matriz de Criticidad y el Registro de Diagnóstico y Repuestos.<br>
+  Alcance: solo parada de planta de la fábrica (no incluye obra civil).
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="datos/equipos.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
