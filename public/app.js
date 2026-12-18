@@ -1,41 +1,125 @@
-/* Vista previa local · Ficha de Diagnóstico y Puesta en Marcha · Parada de Planta
-   Los datos se guardan solo en el navegador (IndexedDB). No hay conexión con Odoo. */
+/* Ficha de Diagnóstico y Puesta en Marcha · Parada de Planta · Producción (Odoo ARME) */
 (function () {
   'use strict';
 
   const RESPONSABLE = 'Rodrigo González';
   const EQUIPOS = window.EQUIPOS || [];
   const app = document.getElementById('app');
+  const API_BASE = String(window.PARADA_API_BASE || '').replace(/\/+$/, '');
 
-  /* ---------------- Almacenamiento local (IndexedDB) ---------------- */
-  const DB_NAME = 'parada_planta_vista_previa';
-  let dbp = null;
-  function db() {
-    if (dbp) return dbp;
-    dbp = new Promise((res, rej) => {
-      const r = indexedDB.open(DB_NAME, 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('fichas', { keyPath: 'id' });
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    });
-    return dbp;
+  /* ---------------- Servicio intermedio (API) ---------------- */
+  let ESTADO = { almacen: 'odoo', odoo_conectado: true };
+  const SESION_SS = 'parada_planta_sesion';
+  function leerSesion() {
+    try { const raw = sessionStorage.getItem(SESION_SS); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
   }
-  async function tx(mode, fn) {
-    const d = await db();
-    return new Promise((res, rej) => {
-      const t = d.transaction('fichas', mode);
-      const s = t.objectStore('fichas');
-      const out = fn(s);
-      t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
-      t.onerror = () => rej(t.error);
-    });
+  function guardarSesion(s) {
+    try { if (s) sessionStorage.setItem(SESION_SS, JSON.stringify(s)); else sessionStorage.removeItem(SESION_SS); } catch (e) {}
+  }
+  async function api(ruta, opciones) {
+    opciones = opciones || {};
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, opciones.headers || {});
+    if (opciones.auth || opciones.rodrigo) {
+      const s = leerSesion();
+      if (s && s.token) headers['Authorization'] = 'Bearer ' + s.token;
+    }
+    let r;
+    try { r = await fetch(API_BASE + ruta, { method: opciones.method || 'GET', headers, body: opciones.body ? JSON.stringify(opciones.body) : undefined, cache: 'no-store' }); }
+    catch (e) { const err = new Error('No hay conexión con el servicio. Revisá la señal e intentá de nuevo.'); err.red = true; throw err; }
+    const datos = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = new Error((datos.errores && datos.errores.join('. ')) || datos.error || ('Error ' + r.status));
+      err.status = r.status; throw err;
+    }
+    return datos;
   }
   const Store = {
-    all: () => tx('readonly', s => s.getAll()),
-    get: (id) => tx('readonly', s => s.get(id)),
-    put: (f) => tx('readwrite', s => s.put(f)),
-    clear: () => tx('readwrite', s => s.clear()),
+    usuarios: async () => (await api('/api/usuarios')).usuarios,
+    ingresar: (usuario_id, clave) => api('/api/ingreso', { method: 'POST', body: { usuario_id: Number(usuario_id), clave } }),
+    sesion: () => api('/api/sesion', { auth: true }),
+    all: async () => (await api('/api/fichas')).fichas,
+    allRodrigo: async () => (await api('/api/fichas?vista=rodrigo', { auth: true })).fichas,
+    get: (id) => api('/api/fichas/' + encodeURIComponent(id), { auth: true }),
+    crear: (f) => api('/api/fichas', { method: 'POST', body: f, auth: true }),
+    autorizar: (id, a) => api('/api/fichas/' + encodeURIComponent(id) + '/autorizacion', { method: 'POST', body: a, auth: true }),
   };
+  function textoGuardado() {
+    return 'Las fichas quedan guardadas en Odoo, en el proyecto «Parada de Planta 2026-2027».';
+  }
+
+  /* ---------------- Ingreso con usuario y contraseña de la app (x_hys_inspector) ---------------- */
+  async function asegurarSesion(volverA, { soloAutoriza = false } = {}) {
+    const s = leerSesion();
+    if (s && s.token) {
+      try {
+        const res = await Store.sesion();
+        guardarSesion({ token: s.token, usuario: res.usuario });
+        if (soloAutoriza && !res.usuario.puede_autorizar) {
+          await vistaIngreso(volverA, { soloAutoriza: true, mensaje: 'Ingresaste como ' + res.usuario.nombre + '. Solo ' + RESPONSABLE + ' puede autorizar.' });
+          return null;
+        }
+        return res.usuario;
+      } catch (e) {
+        if (e.status !== 401 && e.status !== 403) throw e;
+        guardarSesion(null);
+      }
+    }
+    await vistaIngreso(volverA, { soloAutoriza });
+    return null;
+  }
+
+  async function vistaIngreso(volverA, opciones) {
+    const op = opciones || {};
+    const soloAutoriza = !!op.soloAutoriza;
+    const mensaje = op.mensaje || '';
+    marcarTab(soloAutoriza ? 'rodrigo' : 'ficha');
+    let usuarios = [];
+    try { usuarios = await Store.usuarios(); } catch (e) { usuarios = []; }
+    const lista = soloAutoriza ? usuarios.filter(u => u.puede_autorizar) : usuarios;
+    const opcionesHtml = (lista.length > 1 ? '<option value="">Elegí tu nombre…</option>' : '') +
+      lista.map(u => '<option value="' + u.id + '">' + esc(u.nombre) + (u.legajo ? ' (Leg. ' + esc(u.legajo) + ')' : '') + '</option>').join('');
+    app.innerHTML = '<h1>' + (soloAutoriza ? 'Autorización de puesta en marcha' : 'Ingresar a Parada de Planta') + '</h1>' +
+      '<p class="subtitulo">' + (soloAutoriza
+        ? 'Responsable de Mantenimiento: <b>' + esc(RESPONSABLE) + '</b>'
+        : 'Elegí tu nombre de la lista habilitada para Parada de planta e ingresá tu contraseña de la app.') + '</p>' +
+      '<section class="tarjeta" id="sec-ingreso"><div class="cab"><h2>Acceso con usuario de Odoo</h2></div><div class="cuerpo">' +
+      (lista.length ? '<form id="form-ingreso" novalidate>' +
+      '<div class="campo"><label class="etq" for="login-usuario">Usuario <span class="req">*</span></label>' +
+      '<select id="login-usuario">' + opcionesHtml + '</select></div>' +
+      '<div class="campo"><label class="etq" for="login-clave">Contraseña de la app <span class="req">*</span></label>' +
+      '<input type="password" id="login-clave" autocomplete="current-password" placeholder="Ingresá tu contraseña">' +
+      '<div class="ayuda">' + (soloAutoriza
+        ? 'Usá el mismo usuario y contraseña de la tabla de usuarios de HyS/Parada de planta.'
+        : 'Solo figuran las personas con «Acceso a Parada de planta» en Odoo.') + '</div>' +
+      '<div class="error-msg' + (mensaje ? ' visible' : '') + '" id="error-ingreso">' + esc(mensaje || 'Usuario o contraseña incorrectos.') + '</div></div>' +
+      '<div class="acciones"><a class="btn" href="#inicio">Volver</a><button type="submit" class="btn primario">Ingresar</button></div>' +
+      '</form>' : '<p>No hay usuarios habilitados para esta vista.</p><a class="btn" href="#inicio">Volver</a>') +
+      '</div></section>';
+    const form = document.getElementById('form-ingreso');
+    if (!form) return;
+    const sel = document.getElementById('login-usuario');
+    const inp = document.getElementById('login-clave');
+    (sel.value ? inp : sel).focus();
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const uid = sel.value;
+      const c = inp.value.trim();
+      if (!uid) { vistaIngreso(volverA, { soloAutoriza, mensaje: 'Elegí tu nombre de la lista.' }); return; }
+      if (!c) { vistaIngreso(volverA, { soloAutoriza, mensaje: 'Ingresá tu contraseña.' }); return; }
+      try {
+        const res = await Store.ingresar(uid, c);
+        guardarSesion({ token: res.token, usuario: res.usuario });
+        if (soloAutoriza && !res.usuario.puede_autorizar) {
+          vistaIngreso(volverA, { soloAutoriza: true, mensaje: 'Solo ' + RESPONSABLE + ' puede autorizar.' });
+          return;
+        }
+        const destino = volverA || (soloAutoriza ? '#rodrigo' : '#ficha');
+        if (location.hash === destino) ruta(); else location.hash = destino;
+      } catch (e) {
+        vistaIngreso(volverA, { soloAutoriza, mensaje: e.message || 'No se pudo ingresar.' });
+      }
+    };
+  }
 
   /* ---------------- Utilidades ---------------- */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -65,10 +149,7 @@
     return { txt: 'Espera autorización', cls: 'espera' };
   }
   async function numeroSiguiente() {
-    const all = await Store.all();
-    let max = 0;
-    all.forEach(f => { const n = parseInt(String(f.numero).replace(/\D/g, ''), 10); if (n > max) max = n; });
-    return 'FPP-' + pad(max + 1).padStart(4, '0');
+    try { return (await api('/api/proximo-numero')).numero; } catch (e) { return '(lo asigna el servicio al enviar)'; }
   }
   function leerArchivoComoImagen(file, maxLado) {
     return new Promise((res, rej) => {
@@ -160,25 +241,19 @@
 
   async function vistaInicio() {
     marcarTab('inicio');
+    try { ESTADO = await api('/api/estado'); } catch (e) {}
     const all = await Store.all();
     const espera = all.filter(f => estadoAutorizacion(f).txt === 'Espera autorización').length;
     app.innerHTML = '<h1>Ficha de Diagnóstico y Puesta en Marcha</h1>' +
       '<p class="subtitulo">Parada de planta de la fábrica · una ficha por cada equipo intervenido</p>' +
-      '<div class="aviso">Esta es una <b>vista previa local</b> para revisar el diseño y el uso desde el teléfono. Las fichas de prueba quedan guardadas solo en este navegador; <b>no se envían a Odoo</b>.</div>' +
+      '<div class="aviso">' + esc(textoGuardado()) + '</div>' +
       '<div class="menu">' +
       '<a href="#ficha"><b>📝 Nueva ficha (operario)</b><span>Completar la ficha desde el celular, adjuntar fotos y firmar con el dedo.</span></a>' +
       '<a href="#rodrigo"><b>✍️ Autorización de ' + esc(RESPONSABLE) + '</b><span>Revisar las fichas enviadas y firmar la autorización de puesta en marcha.' + (espera ? ' Hay ' + espera + ' en espera.' : '') + '</span></a>' +
       '<a href="#registro"><b>📋 Registro por equipo</b><span>Registro de diagnóstico y puesta en marcha por equipo, como la segunda hoja de la planilla.</span></a>' +
-      '<a href="#qr"><b>🔳 Códigos QR de ejemplo</b><span>QR para abrir la ficha de un equipo desde el celular.</span></a>' +
+      '<a href="#qr"><b>🔳 Códigos QR</b><span>QR para abrir la ficha de un equipo desde el celular.</span></a>' +
       '</div>' +
-      '<div class="tarjeta" style="margin-top:14px"><div class="cab"><h2>Datos de prueba</h2></div><div class="cuerpo">' +
-      '<p style="margin-top:0">Fichas guardadas en este navegador: <b>' + all.length + '</b></p>' +
-      '<div class="acciones-fila"><button class="btn chico" id="btn-demo">Cargar 2 fichas de ejemplo</button>' +
-      '<button class="btn chico peligro" id="btn-borrar">Borrar datos de prueba</button></div>' +
-      '<p class="ayuda">Las fichas de ejemplo usan datos ficticios y una foto generada para la vista previa.</p>' +
-      '</div></div>';
-    document.getElementById('btn-demo').onclick = async () => { await cargarDemo(); toast('Se cargaron 2 fichas de ejemplo'); vistaInicio(); };
-    document.getElementById('btn-borrar').onclick = async () => { await Store.clear(); toast('Datos de prueba borrados'); vistaInicio(); };
+      '<p class="ayuda" style="margin-top:14px">Fichas enviadas hasta ahora: <b>' + all.length + '</b></p>';
   }
 
   function opcionesEquipo(sel) {
@@ -206,7 +281,7 @@
       '</div><div class="error-msg" data-error="' + nombre + '">Elegí una opción.</div>';
   }
 
-  async function vistaFicha(params) {
+  async function vistaFicha(params, usuario) {
     marcarTab('ficha');
     const equipoQR = params.get('equipo');
     const numero = await numeroSiguiente();
@@ -228,7 +303,7 @@
       '</div>' +
       '<div class="campo"><label class="etq" for="ubicacion">Ubicación en planta</label><input type="text" id="ubicacion" placeholder="Ej.: Nave principal"><div class="ayuda" id="ayuda-ubic"></div></div>' +
       '<div class="fila2">' +
-      '<div class="campo"><label class="etq" for="tecnico">Técnico responsable <span class="req">*</span></label><input type="text" id="tecnico" autocomplete="name" placeholder="Nombre y apellido"><div class="error-msg" data-error="tecnico">Ingresá el nombre del técnico.</div></div>' +
+      '<div class="campo"><label class="etq" for="tecnico">Técnico responsable <span class="req">*</span></label><input type="text" id="tecnico" value="' + esc(usuario ? usuario.nombre : '') + '" readonly><div class="ayuda">Sesión activa · <button type="button" class="btn chico" id="btn-cambiar-usuario">Cambiar usuario</button></div><div class="error-msg" data-error="tecnico">Ingresá el nombre del técnico.</div></div>' +
       '<div class="campo"><label class="etq" for="horario">Horario</label><input type="time" id="horario" value="' + ahoraHM() + '"></div>' +
       '</div>' +
       '<div class="campo"><label class="etq" for="motivo">Motivo de la intervención</label><input type="text" id="motivo" placeholder="Ej.: mantenimiento programado de la parada"></div>' +
@@ -282,7 +357,7 @@
       '<button type="button" class="btn" id="btn-cancelar">Cancelar</button>' +
       '<button type="submit" class="btn primario">Enviar ficha</button>' +
       '</div>' +
-      '<p class="ayuda" style="text-align:center">Vista previa: al enviar, la ficha se guarda solo en este navegador.</p>' +
+      '<p class="ayuda" style="text-align:center" id="nota-envio">Al enviar, la ficha queda guardada y disponible para la autorización de ' + esc(RESPONSABLE) + '.</p>' +
       '</form>';
 
     const $ = (id) => document.getElementById(id);
@@ -332,6 +407,7 @@
     };
 
     $('btn-cancelar').onclick = () => { location.hash = '#inicio'; };
+    if ($('btn-cambiar-usuario')) $('btn-cambiar-usuario').onclick = () => { guardarSesion(null); ruta(); };
 
     $('form-ficha').onsubmit = async (ev) => {
       ev.preventDefault();
@@ -384,8 +460,16 @@
         enviado: ahoraLocalDT(),
         autorizacion: null,
       };
-      await Store.put(ficha);
-      vistaEnviada(ficha);
+      const btn = ev.target.querySelector('button[type=submit]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+      try {
+        delete ficha.id; delete ficha.numero;
+        const guardada = await Store.crear(ficha);
+        vistaEnviada(guardada);
+      } catch (e) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Enviar ficha'; }
+        toast('No se pudo enviar la ficha: ' + e.message);
+      }
     };
   }
 
@@ -396,11 +480,10 @@
       '<h1>Ficha ' + esc(f.numero) + ' enviada</h1>' +
       '<p><b>' + esc(nombreEquipo(f)) + '</b> · ' + chip(f.estado) + '</p>' +
       '<p class="subtitulo">Queda pendiente la autorización de ' + esc(RESPONSABLE) + '.</p>' +
-      '<div class="aviso" style="text-align:left">Vista previa: la ficha se guardó solo en este navegador. El guardado en Odoo no está conectado.</div>' +
+      '<div class="aviso" style="text-align:left">' + (ESTADO.odoo_conectado ? 'La ficha quedó guardada en Odoo.' : esc(textoGuardado())) + '</div>' +
       '<div class="acciones-fila" style="justify-content:center">' +
       '<a class="btn primario" href="#ficha">Nueva ficha</a>' +
       '<a class="btn" href="#registro">Ver registro</a>' +
-      '<a class="btn" href="#rodrigo/' + esc(f.id) + '">Ver como ' + esc(RESPONSABLE) + '</a>' +
       '</div></div></div>';
     window.scrollTo(0, 0);
   }
@@ -451,7 +534,7 @@
         '<dt>Observaciones</dt><dd>' + esc(obsRegistro(f)) + '</dd></dl></div>';
     };
     app.innerHTML = '<h1>Registro de Diagnóstico y Puesta en Marcha por Equipo</h1>' +
-      '<p class="subtitulo">Se actualiza solo con las fichas enviadas desde el teléfono (vista previa local).</p>' +
+      '<p class="subtitulo">Se actualiza con las fichas enviadas desde los teléfonos de los operarios.</p>' +
       '<div class="resumen">' +
       '<div><div class="n">' + all.length + '</div><div class="t">Fichas enviadas</div></div>' +
       '<div><div class="n">' + autorizadas + '</div><div class="t">Autorizadas por ' + esc(RESPONSABLE) + '</div></div>' +
@@ -467,7 +550,7 @@
   let filtroRodrigo = 'espera';
   async function vistaRodrigo() {
     marcarTab('rodrigo');
-    const all = await Store.all();
+    const all = await Store.allRodrigo();
     all.sort((a, b) => (b.enviado || '').localeCompare(a.enviado || ''));
     const cuenta = (k) => all.filter(f => estadoAutorizacion(f).txt === k).length;
     const lista = all.filter(f => filtroRodrigo === 'todas' ||
@@ -476,15 +559,17 @@
       (filtroRodrigo === 'no' && estadoAutorizacion(f).txt === 'No autorizada'));
     const fb = (k, t) => '<button data-f="' + k + '" class="' + (filtroRodrigo === k ? 'activo' : '') + '">' + t + '</button>';
     app.innerHTML = '<h1>Autorización de puesta en marcha</h1>' +
-      '<p class="subtitulo">Responsable de Mantenimiento: <b>' + esc(RESPONSABLE) + '</b></p>' +
+      '<p class="subtitulo">Responsable de Mantenimiento: <b>' + esc(RESPONSABLE) + '</b> · <button type="button" class="btn chico" id="btn-salir-rodrigo">Cerrar sesión</button></p>' +
       '<div class="filtros">' + fb('espera', 'En espera (' + cuenta('Espera autorización') + ')') + fb('autorizadas', 'Autorizadas (' + cuenta('Autorizada') + ')') + fb('no', 'No autorizadas (' + cuenta('No autorizada') + ')') + fb('todas', 'Todas (' + all.length + ')') + '</div>' +
       (lista.length ? '<div class="lista-fichas">' + lista.map(f => {
         const a = estadoAutorizacion(f);
         return '<a class="item-ficha" href="#rodrigo/' + esc(f.id) + '"><div class="l1"><b>' + esc(f.numero) + ' · ' + esc(nombreEquipo(f)) + '</b>' + chip(a.txt, a.cls) + '</div>' +
-          '<div class="l2">Técnico: ' + esc(f.tecnico) + ' · ' + fFecha(f.fecha) + ' ' + esc(f.horario || '') + ' · ' + (f.fotos || []).length + ' foto(s)</div>' +
+          '<div class="l2">Técnico: ' + esc(f.tecnico) + ' · ' + fFecha(f.fecha) + ' ' + esc(f.horario || '') + ' · ' + (f.cant_fotos != null ? f.cant_fotos : (f.fotos || []).length) + ' foto(s)</div>' +
           '<div style="margin-top:6px">' + chip(f.estado) + '</div></a>';
-      }).join('') + '</div>' : '<div class="tarjeta"><div class="cuerpo" style="color:var(--gris)">No hay fichas en esta lista.' + (all.length ? '' : ' Para probar, cargá fichas de ejemplo desde Inicio o completá una nueva ficha.') + '</div></div>');
+      }).join('') + '</div>' : '<div class="tarjeta"><div class="cuerpo" style="color:var(--gris)">No hay fichas en esta lista.</div></div>');
     app.querySelectorAll('.filtros button').forEach(b => b.onclick = () => { filtroRodrigo = b.dataset.f; vistaRodrigo(); });
+    const btnSalir = document.getElementById('btn-salir-rodrigo');
+    if (btnSalir) btnSalir.onclick = () => { guardarSesion(null); location.hash = '#inicio'; };
   }
 
   async function vistaRodrigoDetalle(id) {
@@ -532,7 +617,7 @@
         '<div class="firma-barra"><span></span><button type="button" class="btn chico" id="btn-limpiar-resp">Borrar firma</button></div>' +
         '<div class="error-msg" data-error="firma-resp">Falta la firma para autorizar.</div></div>' +
         '<div class="acciones"><button type="button" class="btn peligro" id="btn-no-autoriza">No autorizar</button><button type="button" class="btn primario" id="btn-autorizar">Firmar y autorizar puesta en marcha</button></div>' +
-        '<p class="ayuda">Vista previa: la autorización se guarda solo en este navegador.</p>' +
+        '<p class="ayuda">La decisión queda registrada junto con la ficha.</p>' +
         '</div></section>' : '');
 
     if (puedeFirmar) {
@@ -545,17 +630,17 @@
         if (falta) { toast('Falta la firma de ' + RESPONSABLE); return; }
         const fh = document.getElementById('aut-fecha').value;
         if (!fh) { toast('Indicá la fecha y hora de puesta en marcha'); return; }
-        f.autorizacion = { decision: 'Autoriza', responsable: RESPONSABLE, firma: firma.datos(), fecha_hora: fh, obs: document.getElementById('aut-obs').value.trim(), firmado: ahoraLocalDT() };
-        await Store.put(f);
-        toast('Puesta en marcha autorizada (vista previa)');
+        try { await Store.autorizar(id, { decision: 'Autoriza', firma: firma.datos(), fecha_hora: fh, obs: document.getElementById('aut-obs').value.trim() }); }
+        catch (e) { if (e.status === 401 || e.status === 403) { guardarSesion(null); return vistaIngreso('#rodrigo/' + id, { soloAutoriza: true, mensaje: 'La sesión venció. Volvé a ingresar.' }); } toast('No se pudo registrar: ' + e.message); return; }
+        toast('Puesta en marcha autorizada');
         vistaRodrigoDetalle(id);
       };
       document.getElementById('btn-no-autoriza').onclick = async () => {
         const obs = document.getElementById('aut-obs').value.trim();
         if (!obs) { toast('Escribí el motivo en Observación'); document.getElementById('aut-obs').focus(); return; }
-        f.autorizacion = { decision: 'No autoriza', responsable: RESPONSABLE, firma: null, fecha_hora: document.getElementById('aut-fecha').value || ahoraLocalDT(), obs };
-        await Store.put(f);
-        toast('Ficha marcada como no autorizada (vista previa)');
+        try { await Store.autorizar(id, { decision: 'No autoriza', fecha_hora: document.getElementById('aut-fecha').value || ahoraLocalDT(), obs }); }
+        catch (e) { if (e.status === 401 || e.status === 403) { guardarSesion(null); return vistaIngreso('#rodrigo/' + id, { soloAutoriza: true, mensaje: 'La sesión venció. Volvé a ingresar.' }); } toast('No se pudo registrar: ' + e.message); return; }
+        toast('Ficha marcada como no autorizada');
         vistaRodrigoDetalle(id);
       };
     }
@@ -564,74 +649,13 @@
   /* ---------------- QR ---------------- */
   async function vistaQR() {
     marcarTab('');
-    const base = location.href.split('#')[0].split('?')[0];
+    const base = 'https://arme-parada-planta.onrender.com/';
     const pg = EQUIPOS.filter(e => e.puente);
-    app.innerHTML = '<h1>Códigos QR de ejemplo</h1>' +
+    app.innerHTML = '<h1>Códigos QR</h1>' +
       '<p class="subtitulo">Cada QR abre la ficha con el equipo ya elegido. Estos QR apuntan a la dirección publicada.</p>' +
-      '<div class="tarjeta"><div class="cuerpo qr"><img src="qr/qr_inicio_vista_previa.png" alt="QR de la vista previa"><div><b>Vista previa completa</b><div class="ayuda" style="word-break:break-all">' + esc(base) + '</div></div></div></div>' +
+      '<div class="tarjeta"><div class="cuerpo qr"><img src="qr/qr_inicio.png" alt="QR de inicio"><div><b>Inicio</b><div class="ayuda" style="word-break:break-all">' + esc(base) + '</div></div></div></div>' +
       '<div class="menu">' + pg.map(e => '<a href="#ficha?equipo=' + e.id + '"><b>' + esc(e.registro) + ' · ' + esc(e.puente) + '</b><span>' + esc(e.nombre) + (e.ubicacion ? ' · ' + esc(e.ubicacion) : '') + '</span></a>').join('') + '</div>' +
-      '<div class="tarjeta" style="margin-top:14px"><div class="cuerpo qr"><img src="qr/qr_pg01_vista_previa.png" alt="QR de ejemplo PG-01"><div><b>Ejemplo: PG-01</b><div class="ayuda" style="word-break:break-all">' + esc(base + '#ficha?equipo=25') + '</div><div class="ayuda">Este QR abre la ficha del PG-01 en la dirección publicada.</div></div></div></div>';
-  }
-
-  /* ---------------- Datos de ejemplo ---------------- */
-  function firmaEjemplo(texto, color) {
-    const c = document.createElement('canvas'); c.width = 520; c.height = 170;
-    const x = c.getContext('2d');
-    x.strokeStyle = color || '#1e3a8a'; x.lineWidth = 3; x.lineCap = 'round';
-    x.beginPath(); x.moveTo(40, 120);
-    x.bezierCurveTo(70, 30, 110, 40, 100, 110);
-    x.bezierCurveTo(95, 150, 140, 60, 170, 90);
-    x.bezierCurveTo(190, 110, 210, 70, 240, 95);
-    x.bezierCurveTo(270, 120, 300, 50, 330, 85);
-    x.bezierCurveTo(360, 115, 400, 80, 470, 70);
-    x.stroke();
-    x.beginPath(); x.moveTo(60, 135); x.quadraticCurveTo(250, 150, 460, 120); x.stroke();
-    return c.toDataURL('image/png');
-  }
-  function fotoEjemplo(titulo, tono) {
-    const c = document.createElement('canvas'); c.width = 900; c.height = 675;
-    const x = c.getContext('2d');
-    const g = x.createLinearGradient(0, 0, 0, 675); g.addColorStop(0, '#cbd5e1'); g.addColorStop(1, '#64748b');
-    x.fillStyle = g; x.fillRect(0, 0, 900, 675);
-    x.fillStyle = '#334155'; x.fillRect(0, 520, 900, 155);
-    x.fillStyle = tono || '#eab308'; x.fillRect(80, 150, 740, 70); x.fillRect(120, 220, 40, 300); x.fillRect(740, 220, 40, 300);
-    x.fillStyle = '#1f2937'; x.fillRect(400, 220, 100, 90); x.fillStyle = '#9ca3af'; x.fillRect(440, 310, 8, 150);
-    x.strokeStyle = '#111827'; x.lineWidth = 6; x.beginPath(); x.arc(444, 480, 22, 0, Math.PI * 2); x.stroke();
-    x.fillStyle = 'rgba(255,255,255,.92)'; x.fillRect(20, 20, 520, 54);
-    x.fillStyle = '#0b1220'; x.font = 'bold 28px sans-serif'; x.fillText(titulo, 34, 56);
-    x.fillStyle = 'rgba(255,255,255,.8)'; x.font = '20px sans-serif'; x.fillText('Imagen de ejemplo para la vista previa', 24, 650);
-    return c.toDataURL('image/jpeg', 0.85);
-  }
-
-  async function cargarDemo() {
-    const existentes = await Store.all();
-    if (existentes.some(f => f.demo)) return;
-    let n = parseInt((await numeroSiguiente()).replace(/\D/g, ''), 10);
-    const pg1 = equipoPorId(25), pg3 = equipoPorId(52);
-    const f1 = {
-      id: 'demo1', demo: true, numero: 'FPP-' + String(n++).padStart(4, '0'), equipo_id: pg1.id, equipo_nombre: pg1.nombre,
-      ubicacion: 'Dp1/Conformado - Porton 8 · Sector CONFORMADO', fecha: '2026-12-18', horario: '08:30', tecnico: 'Técnico de ejemplo 1',
-      motivo: 'Mantenimiento programado de la parada de planta', problema: 'Ruido en el carro de traslación y juego en el gancho.',
-      hallazgos: 'Rodamiento del carro con desgaste. Final de carrera de izaje descalibrado.',
-      repuestos: [{ nombre: 'Rodamiento carro', cant: '2', obs: 'Reemplazado' }, { nombre: 'Final de carrera', cant: '1', obs: 'Recalibrado' }],
-      tareas: 'Cambio de rodamientos, lubricación de ruedas, calibración de final de carrera y revisión de freno.',
-      fotos: [{ nombre: 'pg01_carro.jpg', datos: fotoEjemplo('PG-01 · carro de traslación') }, { nombre: 'pg01_gancho.jpg', datos: fotoEjemplo('PG-01 · gancho', '#f59e0b') }],
-      vacio: 'OK', carga: 'OK', resultado: 'Satisfactorio', seguridad: 'Sin observaciones. Se retiró el bloqueo LOTO.',
-      estado: 'Operativo', firma_tecnico: firmaEjemplo(), enviado: '2026-12-18T11:10',
-      autorizacion: { decision: 'Autoriza', responsable: RESPONSABLE, firma: firmaEjemplo('', '#7f1d1d'), fecha_hora: '2026-12-18T12:05', obs: '', firmado: '2026-12-18T12:05' },
-    };
-    const f2 = {
-      id: 'demo2', demo: true, numero: 'FPP-' + String(n++).padStart(4, '0'), equipo_id: pg3.id, equipo_nombre: pg3.nombre,
-      ubicacion: 'Dp1/Chapa LC - Porton 5 · Sector ESTRUCTURA PLEGADO', fecha: '2026-12-18', horario: '10:15', tecnico: 'Técnico de ejemplo 2',
-      motivo: 'Revisión de buttonera y cable de acero', problema: 'Buttonera con pulsador de bajada trabado.',
-      hallazgos: 'Pulsador de bajada dañado. Cable de acero con desgaste leve, se recomienda seguimiento.',
-      repuestos: [{ nombre: 'Pulsador buttonera', cant: '1', obs: 'Pendiente de repuesto' }],
-      tareas: 'Desarme y revisión de buttonera. Inspección visual del cable de acero.',
-      fotos: [{ nombre: 'pg03_buttonera.jpg', datos: fotoEjemplo('PG-03 · buttonera', '#facc15') }],
-      vacio: 'No conforme', carga: 'No aplica', resultado: 'Con observaciones', seguridad: 'Equipo bloqueado hasta cambiar el pulsador.',
-      estado: 'Fuera de servicio', firma_tecnico: firmaEjemplo(), enviado: '2026-12-18T12:40', autorizacion: null,
-    };
-    await Store.put(f1); await Store.put(f2);
+      '<div class="tarjeta" style="margin-top:14px"><div class="cuerpo qr"><img src="qr/qr_pg01.png" alt="QR del PG-01"><div><b>PG-01</b><div class="ayuda" style="word-break:break-all">' + esc(base + '#ficha?equipo=25') + '</div><div class="ayuda">Este QR abre la ficha del PG-01 en la dirección publicada.</div></div></div></div>';
   }
 
   /* ---------------- Ruteo ---------------- */
@@ -641,14 +665,15 @@
     const params = new URLSearchParams(qs || '');
     const partes = camino.split('/');
     try {
-      if (partes[0] === 'ficha') await vistaFicha(params);
+      if (partes[0] === 'ficha') { const u = await asegurarSesion('#' + h, { soloAutoriza: false }); if (u) await vistaFicha(params, u); }
       else if (partes[0] === 'registro') await vistaRegistro();
-      else if (partes[0] === 'rodrigo' && partes[1]) await vistaRodrigoDetalle(decodeURIComponent(partes[1]));
-      else if (partes[0] === 'rodrigo') await vistaRodrigo();
+      else if (partes[0] === 'rodrigo' && partes[1]) { if (await asegurarSesion('#rodrigo/' + partes[1], { soloAutoriza: true })) await vistaRodrigoDetalle(decodeURIComponent(partes[1])); }
+      else if (partes[0] === 'rodrigo') { if (await asegurarSesion('#rodrigo', { soloAutoriza: true })) await vistaRodrigo(); }
       else if (partes[0] === 'qr') await vistaQR();
       else await vistaInicio();
     } catch (e) {
-      app.innerHTML = '<div class="tarjeta"><div class="cuerpo">Ocurrió un error en la vista previa: ' + esc(e && e.message) + '</div></div>';
+      if (e && (e.status === 401 || e.status === 403) && (partes[0] === 'rodrigo' || partes[0] === 'ficha')) { guardarSesion(null); await vistaIngreso('#' + h, { soloAutoriza: partes[0] === 'rodrigo', mensaje: 'La sesión venció. Volvé a ingresar.' }); }
+      else app.innerHTML = '<div class="tarjeta"><div class="cuerpo">Ocurrió un error: ' + esc(e && e.message) + '</div></div>';
       console.error(e);
     }
     window.scrollTo(0, 0);
@@ -656,5 +681,4 @@
   window.addEventListener('hashchange', ruta);
   ruta();
 
-  window.__vistaPrevia = { cargarDemo, Store };
 })();

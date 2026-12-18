@@ -4,14 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#163f8b">
-<title>Ficha de Diagnóstico y Puesta en Marcha · Parada de Planta (vista previa)</title>
+<title>Ficha de Diagnóstico y Puesta en Marcha · Parada de Planta</title>
 <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
-<div class="banner-preview" role="note">
-  <strong>VISTA PREVIA</strong> · Los datos se guardan solo en este navegador. El guardado en Odoo <u>no está conectado</u>.
-</div>
-
 <header class="topbar">
   <div class="marca">
     <span class="logo" aria-hidden="true">ARME</span>
@@ -37,6 +33,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<script>window.PARADA_API_BASE = (location.hostname === "arme-parada-planta.onrender.com") ? "https://arme-parada-planta-api.onrender.com" : "";</script>
 <script src="datos/equipos.js"></script>
 <script src="app.js"></script>
 </body>
