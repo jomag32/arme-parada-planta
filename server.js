@@ -153,11 +153,20 @@ export function crearServidor(almacen, opciones = {}) {
       // Listas: sin fotos ni firmas (livianas). Registro por equipo es de consulta.
       if (p === "/api/fichas" && q.method === "GET") {
         const paraRodrigo = u.searchParams.get("vista") === "rodrigo";
-        if (paraRodrigo) {
-          const usuario = await exigirSesion(q, r, { soloAutoriza: true });
-          if (!usuario) return;
-        }
-        return json(r, 200, { fichas: await almacen.listar() });
+        const usuario = await exigirSesion(q, r, { soloAutoriza: paraRodrigo });
+        if (!usuario) return;
+        const fichas = await almacen.listar();
+        if (paraRodrigo) return json(r, 200, { fichas });
+        // El registro general recibe solo los datos que muestra.
+        return json(r, 200, { fichas: fichas.map(f => ({
+          numero: f.numero, equipo_id: f.equipo_id, equipo_nombre: f.equipo_nombre,
+          tecnico: f.tecnico, fecha: f.fecha, estado: f.estado,
+          seguridad: f.seguridad, enviado: f.enviado,
+          autorizacion: f.autorizacion ? {
+            firma: Boolean(f.autorizacion.firma), decision: f.autorizacion.decision,
+            fecha_hora: f.autorizacion.fecha_hora,
+          } : null,
+        })) });
       }
       if (p === "/api/proximo-numero" && q.method === "GET") return json(r, 200, { numero: await almacen.proximoNumero() });
 
