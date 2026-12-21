@@ -242,18 +242,15 @@
   async function vistaInicio() {
     marcarTab('inicio');
     try { ESTADO = await api('/api/estado'); } catch (e) {}
-    const all = await Store.all();
-    const espera = all.filter(f => estadoAutorizacion(f).txt === 'Espera autorización').length;
     app.innerHTML = '<h1>Ficha de Diagnóstico y Puesta en Marcha</h1>' +
       '<p class="subtitulo">Parada de planta de la fábrica · una ficha por cada equipo intervenido</p>' +
       '<div class="aviso">' + esc(textoGuardado()) + '</div>' +
       '<div class="menu">' +
       '<a href="#ficha"><b>📝 Nueva ficha (operario)</b><span>Completar la ficha desde el celular, adjuntar fotos y firmar con el dedo.</span></a>' +
-      '<a href="#rodrigo"><b>✍️ Autorización de ' + esc(RESPONSABLE) + '</b><span>Revisar las fichas enviadas y firmar la autorización de puesta en marcha.' + (espera ? ' Hay ' + espera + ' en espera.' : '') + '</span></a>' +
+      '<a href="#rodrigo"><b>✍️ Autorización de ' + esc(RESPONSABLE) + '</b><span>Revisar las fichas enviadas y firmar la autorización de puesta en marcha.' + '</span></a>' +
       '<a href="#registro"><b>📋 Registro por equipo</b><span>Registro de diagnóstico y puesta en marcha por equipo, como la segunda hoja de la planilla.</span></a>' +
       '<a href="#qr"><b>🔳 Códigos QR</b><span>QR para abrir la ficha de un equipo desde el celular.</span></a>' +
-      '</div>' +
-      '<p class="ayuda" style="margin-top:14px">Fichas enviadas hasta ahora: <b>' + all.length + '</b></p>';
+      '</div>';
   }
 
   function opcionesEquipo(sel) {
