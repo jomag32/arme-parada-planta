@@ -37,7 +37,7 @@
     usuarios: async () => (await api('/api/usuarios')).usuarios,
     ingresar: (usuario_id, clave) => api('/api/ingreso', { method: 'POST', body: { usuario_id: Number(usuario_id), clave } }),
     sesion: () => api('/api/sesion', { auth: true }),
-    all: async () => (await api('/api/fichas')).fichas,
+    all: async () => (await api('/api/fichas', { auth: true })).fichas,
     allRodrigo: async () => (await api('/api/fichas?vista=rodrigo', { auth: true })).fichas,
     get: (id) => api('/api/fichas/' + encodeURIComponent(id), { auth: true }),
     crear: (f) => api('/api/fichas', { method: 'POST', body: f, auth: true }),
@@ -666,13 +666,13 @@
     const partes = camino.split('/');
     try {
       if (partes[0] === 'ficha') { const u = await asegurarSesion('#' + h, { soloAutoriza: false }); if (u) await vistaFicha(params, u); }
-      else if (partes[0] === 'registro') await vistaRegistro();
+      else if (partes[0] === 'registro') { if (await asegurarSesion('#' + h)) await vistaRegistro(); }
       else if (partes[0] === 'rodrigo' && partes[1]) { if (await asegurarSesion('#rodrigo/' + partes[1], { soloAutoriza: true })) await vistaRodrigoDetalle(decodeURIComponent(partes[1])); }
       else if (partes[0] === 'rodrigo') { if (await asegurarSesion('#rodrigo', { soloAutoriza: true })) await vistaRodrigo(); }
       else if (partes[0] === 'qr') await vistaQR();
       else await vistaInicio();
     } catch (e) {
-      if (e && (e.status === 401 || e.status === 403) && (partes[0] === 'rodrigo' || partes[0] === 'ficha')) { guardarSesion(null); await vistaIngreso('#' + h, { soloAutoriza: partes[0] === 'rodrigo', mensaje: 'La sesión venció. Volvé a ingresar.' }); }
+      if (e && (e.status === 401 || e.status === 403) && ['rodrigo', 'ficha', 'registro'].includes(partes[0])) { guardarSesion(null); await vistaIngreso('#' + h, { soloAutoriza: partes[0] === 'rodrigo', mensaje: 'La sesión venció. Volvé a ingresar.' }); }
       else app.innerHTML = '<div class="tarjeta"><div class="cuerpo">Ocurrió un error: ' + esc(e && e.message) + '</div></div>';
       console.error(e);
     }
