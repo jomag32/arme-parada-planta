@@ -3,9 +3,13 @@
   'use strict';
 
   const RESPONSABLE = 'Rodrigo González';
-  const EQUIPOS = window.EQUIPOS || [];
+  let EQUIPOS = Array.isArray(window.EQUIPOS) ? window.EQUIPOS.slice() : [];
   const app = document.getElementById('app');
   const API_BASE = String(window.PARADA_API_BASE || '').replace(/\/+$/, '');
+  const Busqueda = window.EquiposBusqueda || {
+    filtrarEquipos: (lista) => lista || [],
+  };
+  let comboEquipoActivo = null;
 
   /* ---------------- Servicio intermedio (API) ---------------- */
   let ESTADO = { almacen: 'odoo', odoo_conectado: true };
@@ -131,6 +135,18 @@
   function fFechaHora(dt) { if (!dt) return ''; const [f, h] = dt.split('T'); return fFecha(f) + ' ' + (h || '').slice(0, 5); }
   function equipoPorId(id) { return EQUIPOS.find(e => String(e.id) === String(id)); }
   function nombreEquipo(f) { const e = equipoPorId(f.equipo_id); return e ? e.nombre : (f.equipo_nombre || ''); }
+  function aplicarCatalogoEquipos(lista) {
+    if (!Array.isArray(lista) || !lista.length) return;
+    EQUIPOS = lista;
+    window.EQUIPOS = lista;
+    if (comboEquipoActivo) comboEquipoActivo.sincronizarCatalogo();
+  }
+  async function refrescarEquiposCatalogo() {
+    try {
+      const datos = await api('/api/equipos');
+      aplicarCatalogoEquipos(datos && datos.equipos);
+    } catch (e) { /* Sin API o sin red: se mantiene el catálogo estático. */ }
+  }
   function toast(msg) {
     const t = document.getElementById('toast');
     t.textContent = msg; t.classList.add('visible');
@@ -253,13 +269,169 @@
       '</div>';
   }
 
-  function opcionesEquipo(sel) {
-    const puentes = EQUIPOS.filter(e => e.puente);
-    const otros = EQUIPOS.filter(e => !e.puente);
-    const opt = (e) => '<option value="' + e.id + '"' + (String(sel) === String(e.id) ? ' selected' : '') + '>' + esc(e.nombre) + (e.ubicacion ? ' · ' + esc(e.ubicacion) : '') + '</option>';
-    return '<option value="">Elegir equipo…</option>' +
-      '<optgroup label="Puentes grúa (PG-01 a PG-09)">' + puentes.map(opt).join('') + '</optgroup>' +
-      '<optgroup label="Otros equipos de la fábrica">' + otros.map(opt).join('') + '</optgroup>';
+  function metaEquipo(e) {
+    return [e.sector, e.ubicacion].filter(Boolean).join(' · ');
+  }
+  function htmlComboEquipo(selId) {
+    const e = selId ? equipoPorId(selId) : null;
+    return '<div class="combo-equipo" id="combo-equipo">' +
+      '<input type="hidden" id="equipo" name="equipo" value="' + (e ? esc(String(e.id)) : '') + '">' +
+      '<div class="combo-control">' +
+      '<input type="text" id="equipo-buscar" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="equipo-lista" autocomplete="off" spellcheck="false" placeholder="Buscar equipo, sector o código…" value="' + (e ? esc(e.nombre) : '') + '">' +
+      '<button type="button" class="combo-limpiar" id="equipo-limpiar" aria-label="Limpiar búsqueda"' + (e ? '' : ' hidden') + '>✕</button>' +
+      '</div>' +
+      '<ul id="equipo-lista" class="combo-lista" role="listbox" hidden></ul>' +
+      '</div>';
+  }
+  function activarComboEquipo(onCambio) {
+    const raiz = document.getElementById('combo-equipo');
+    const hidden = document.getElementById('equipo');
+    const input = document.getElementById('equipo-buscar');
+    const lista = document.getElementById('equipo-lista');
+    const btnLimpiar = document.getElementById('equipo-limpiar');
+    if (!raiz || !hidden || !input || !lista || !btnLimpiar) return null;
+    let abierto = false;
+    let indice = -1;
+    let visibles = [];
+    let idAlAbrir = hidden.value;
+    let nombreAlAbrir = input.value;
+
+    function equipoSel() { return equipoPorId(hidden.value); }
+    function actualizarLimpiar() { btnLimpiar.hidden = !input.value; }
+    function marcarSeleccion(eq, disparar) {
+      hidden.value = eq ? String(eq.id) : '';
+      input.value = eq ? eq.nombre : '';
+      actualizarLimpiar();
+      raiz.classList.remove('invalido');
+      if (disparar && typeof onCambio === 'function') onCambio(eq || null);
+    }
+    function htmlOpcion(e, i) {
+      const meta = metaEquipo(e);
+      const marcas = [];
+      if (e.puente) marcas.push('<span class="chip pend">' + esc(e.puente) + '</span>');
+      if (e.izaje) marcas.push('<span class="chip espera">Izaje</span>');
+      return '<li role="presentation"><button type="button" class="combo-opcion' + (i === indice ? ' activa' : '') + '" role="option" id="equipo-op-' + e.id + '" data-id="' + e.id + '" aria-selected="' + (String(hidden.value) === String(e.id) ? 'true' : 'false') + '">' +
+        '<span class="nom">' + esc(e.nombre) + '</span>' +
+        (meta ? '<span class="meta">' + esc(meta) + '</span>' : '') +
+        (marcas.length ? '<span class="marcas">' + marcas.join('') + '</span>' : '') +
+        '</button></li>';
+    }
+    function pintarLista() {
+      const consulta = input.value;
+      const sel = equipoSel();
+      const filtro = (!consulta || (sel && consulta === sel.nombre)) ? '' : consulta;
+      const filtrados = Busqueda.filtrarEquipos(EQUIPOS, filtro);
+      const puentes = filtrados.filter(e => e.puente);
+      const otros = filtrados.filter(e => !e.puente);
+      visibles = puentes.concat(otros);
+      if (indice >= visibles.length) indice = visibles.length - 1;
+      let html = '';
+      let i = 0;
+      if (puentes.length) {
+        html += '<li class="combo-grupo" role="presentation">Puentes grúa (PG-01 a PG-09)</li>';
+        html += puentes.map(e => htmlOpcion(e, i++)).join('');
+      }
+      if (otros.length) {
+        html += '<li class="combo-grupo" role="presentation">Otros equipos de la fábrica</li>';
+        html += otros.map(e => htmlOpcion(e, i++)).join('');
+      }
+      if (!visibles.length) html = '<li class="combo-vacio">No hay equipos que coincidan con la búsqueda.</li>';
+      lista.innerHTML = html;
+      const activo = visibles[indice];
+      input.setAttribute('aria-activedescendant', activo ? 'equipo-op-' + activo.id : '');
+      const nodo = activo ? document.getElementById('equipo-op-' + activo.id) : null;
+      if (nodo && nodo.scrollIntoView) nodo.scrollIntoView({ block: 'nearest' });
+    }
+    function abrir() {
+      if (!abierto) {
+        idAlAbrir = hidden.value;
+        nombreAlAbrir = equipoSel() ? equipoSel().nombre : '';
+      }
+      abierto = true;
+      lista.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      if (indice < 0) {
+        const actual = visibles.findIndex(e => String(e.id) === String(hidden.value));
+        indice = actual >= 0 ? actual : 0;
+      }
+      pintarLista();
+    }
+    function cerrar(opciones) {
+      const restaurar = !opciones || opciones.restaurar !== false;
+      abierto = false;
+      lista.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      indice = -1;
+      if (restaurar) {
+        const eq = idAlAbrir ? equipoPorId(idAlAbrir) : null;
+        if (eq) marcarSeleccion(eq, false);
+        else { hidden.value = ''; input.value = ''; actualizarLimpiar(); }
+      } else if (equipoSel()) {
+        input.value = equipoSel().nombre;
+        actualizarLimpiar();
+      }
+    }
+    function elegirIndice(i) {
+      const eq = visibles[i];
+      if (!eq) return;
+      marcarSeleccion(eq, true);
+      idAlAbrir = hidden.value;
+      nombreAlAbrir = eq.nombre;
+      cerrar({ restaurar: false });
+    }
+
+    input.addEventListener('focus', () => { abrir(); input.select(); });
+    input.addEventListener('input', () => {
+      const sel = equipoSel();
+      if (!sel || input.value !== sel.nombre) hidden.value = '';
+      actualizarLimpiar();
+      indice = 0;
+      abrir();
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); if (!abierto) abrir(); else { indice = Math.min(visibles.length - 1, indice + 1); pintarLista(); } }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (!abierto) abrir(); else { indice = Math.max(0, indice - 1); pintarLista(); } }
+      else if (ev.key === 'Enter') { if (abierto) { ev.preventDefault(); if (indice >= 0) elegirIndice(indice); } }
+      else if (ev.key === 'Escape') { if (abierto) { ev.preventDefault(); cerrar({ restaurar: true }); input.blur(); } }
+    });
+    lista.addEventListener('pointerdown', (ev) => {
+      const btn = ev.target.closest('.combo-opcion');
+      if (!btn) return;
+      ev.preventDefault();
+      const i = visibles.findIndex(e => String(e.id) === String(btn.dataset.id));
+      if (i >= 0) elegirIndice(i);
+    });
+    btnLimpiar.addEventListener('click', () => {
+      hidden.value = '';
+      input.value = '';
+      actualizarLimpiar();
+      indice = 0;
+      abrir();
+      input.focus();
+      if (typeof onCambio === 'function') onCambio(null);
+    });
+
+    const apiCombo = {
+      raiz,
+      cerrar,
+      sincronizarCatalogo() {
+        const id = hidden.value || idAlAbrir;
+        const eq = id ? equipoPorId(id) : null;
+        if (eq && (!abierto || input.value === nombreAlAbrir || input.value === eq.nombre)) {
+          hidden.value = String(eq.id);
+          if (!abierto || input.value === nombreAlAbrir) input.value = eq.nombre;
+          nombreAlAbrir = eq.nombre;
+          idAlAbrir = String(eq.id);
+          actualizarLimpiar();
+        }
+        if (abierto) pintarLista();
+      },
+      valor: () => hidden.value,
+    };
+    comboEquipoActivo = apiCombo;
+    actualizarLimpiar();
+    return apiCombo;
   }
 
   function filaRepuesto(r) {
@@ -289,11 +461,11 @@
       (eqQR ? '<div class="aviso">Equipo abierto desde el código QR: <b>' + esc(eqQR.nombre) + '</b></div>' : '') +
       '<form id="form-ficha" novalidate>' +
 
-      '<section class="tarjeta"><div class="cab"><h2><span class="num">1</span>Datos generales</h2></div><div class="cuerpo">' +
-      '<div class="campo"><label class="etq" for="equipo">Equipo / Máquina <span class="req">*</span></label>' +
-      '<select id="equipo" name="equipo">' + opcionesEquipo(eqQR ? eqQR.id : '') + '</select>' +
-      '<div class="ayuda">Lista tomada de los equipos de Mantenimiento de Odoo (lectura del 18/12/2026), sin unidades de flota.</div>' +
-      '<div class="error-msg" data-error="equipo">Elegí el equipo.</div></div>' +
+      '<section class="tarjeta con-combo"><div class="cab"><h2><span class="num">1</span>Datos generales</h2></div><div class="cuerpo">' +
+      '<div class="campo"><label class="etq" for="equipo-buscar">Equipo / Máquina <span class="req">*</span></label>' +
+      htmlComboEquipo(eqQR ? eqQR.id : '') +
+      '<div class="ayuda">Escribí para filtrar la lista de Mantenimiento. Se actualiza desde Odoo y, si no hay conexión, usa el catálogo guardado en la app.</div>' +
+      '<div class="error-msg" data-error="equipo">Elegí el equipo de la lista.</div></div>' +
       '<div class="fila2">' +
       '<div class="campo"><label class="etq" for="numero">N° de ficha</label><input type="text" id="numero" value="' + esc(numero) + '" readonly></div>' +
       '<div class="campo"><label class="etq" for="fecha">Fecha <span class="req">*</span></label><input type="date" id="fecha" value="' + hoyISO() + '"></div>' +
@@ -368,7 +540,7 @@
       if (partes.length && !$('ubicacion').value) $('ubicacion').value = partes.join(' · ');
       $('ayuda-ubic').textContent = partes.length ? 'Sugerida desde Odoo: ' + partes.join(' · ') : 'Este equipo no tiene ubicación cargada en Odoo.';
     }
-    $('equipo').onchange = () => { $('ubicacion').value = ''; ponerUbicacion(); };
+    activarComboEquipo(() => { $('ubicacion').value = ''; ponerUbicacion(); });
     if (eqQR) ponerUbicacion();
 
     $('repuestos').addEventListener('click', (ev) => {
@@ -414,7 +586,11 @@
         const m = app.querySelector('[data-error="' + nombre + '"]'); if (m) m.classList.toggle('visible', mal);
         if (mal) errores.push(el || m);
       };
-      marcar($('equipo'), 'equipo', !$('equipo').value);
+      if (comboEquipoActivo) comboEquipoActivo.cerrar({ restaurar: false });
+      const equipoInvalido = !$('equipo').value;
+      marcar($('equipo-buscar'), 'equipo', equipoInvalido);
+      const combo = document.getElementById('combo-equipo');
+      if (combo) combo.classList.toggle('invalido', equipoInvalido);
       marcar($('tecnico'), 'tecnico', !$('tecnico').value.trim());
       marcar($('problema'), 'problema', !$('problema').value.trim());
       const estado = (app.querySelector('input[name=estado]:checked') || {}).value || '';
@@ -657,6 +833,7 @@
 
   /* ---------------- Ruteo ---------------- */
   async function ruta() {
+    comboEquipoActivo = null;
     const h = location.hash.replace(/^#/, '') || 'inicio';
     const [camino, qs] = h.split('?');
     const params = new URLSearchParams(qs || '');
@@ -675,7 +852,12 @@
     }
     window.scrollTo(0, 0);
   }
+  document.addEventListener('pointerdown', (ev) => {
+    if (!comboEquipoActivo) return;
+    if (!comboEquipoActivo.raiz.contains(ev.target)) comboEquipoActivo.cerrar({ restaurar: true });
+  });
   window.addEventListener('hashchange', ruta);
+  refrescarEquiposCatalogo();
   ruta();
 
 })();

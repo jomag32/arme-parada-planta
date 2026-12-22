@@ -2,6 +2,7 @@
 // datos-demo/fichas.json guarda los datos; datos-demo/adjuntos/ guarda fotos y firmas como archivos.
 import fs from "node:fs";
 import path from "node:path";
+import { catalogoEstaticoOrdenado } from "./equipos-catalogo.js";
 
 const pad = (n) => "FPP-" + String(n).padStart(4, "0");
 function partirDataUrl(d) {
@@ -39,6 +40,7 @@ export function crearAlmacenLocal(dir) {
 
   return {
     nombre: "simulado_local",
+    async listarEquipos() { return catalogoEstaticoOrdenado(); },
     async proximoNumero() { return pad(leer().fichas.length + 1); },
     async crear(datos) {
       const db = leer();

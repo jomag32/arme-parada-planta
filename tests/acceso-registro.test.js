@@ -46,7 +46,7 @@ test('el ingreso al registro desde la vista web solicita sesión y envía creden
     const context = { window: { addEventListener(){}, scrollTo(){} },
       location: { hash:'#registro' }, URLSearchParams, console:{error(){}}, 
       sessionStorage:{getItem:()=>session,setItem:(_,v)=>{session=v;},removeItem:()=>{session=null;}},
-      document:{getElementById:(id)=>id==='app'?app:null,querySelectorAll:()=>[]},
+      document:{getElementById:(id)=>id==='app'?app:null,querySelectorAll:()=>[],addEventListener(){}},
       fetch:async (url, opt)=>{
         calls.push([url,opt.headers.Authorization]);
         if(url==='/api/sesion') return {ok:true,json:async()=>({usuario:{nombre:'Técnico'}})};

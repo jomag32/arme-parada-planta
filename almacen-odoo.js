@@ -1,5 +1,7 @@
 // Almacenamiento en Odoo producción · modelos x_parada_ficha y x_parada_ficha_repuesto.
 // Credenciales solo por variables de entorno: ODOO_URL, ODOO_DB, ODOO_USER, ODOO_API_KEY.
+import { CAMPOS_ODOO_EQUIPO, DOMINIO_ODOO_EQUIPO, fusionarEquipos, leerCatalogoEstatico } from "./equipos-catalogo.js";
+
 const M_FICHA = "x_parada_ficha";
 const M_REP = "x_parada_ficha_repuesto";
 const PROYECTO_ID = 477;
@@ -100,6 +102,13 @@ export function crearAlmacenOdoo() {
 
   return {
     nombre: "odoo",
+    async listarEquipos() {
+      const registros = await ejecutar("maintenance.equipment", "search_read", [DOMINIO_ODOO_EQUIPO], {
+        fields: CAMPOS_ODOO_EQUIPO,
+        order: "name, id",
+      });
+      return fusionarEquipos(registros, leerCatalogoEstatico());
+    },
     async proximoNumero() {
       try {
         const seqs = await ejecutar("ir.sequence", "search_read", [[["code", "=", M_FICHA]]], { fields: ["prefix", "padding", "number_next"], limit: 1 });

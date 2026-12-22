@@ -50,46 +50,6 @@
     "izaje": true
   },
   {
-    "id": 136,
-    "nombre": "PG-06- PUENTE DE GRUA",
-    "nombre_odoo": "PG-06- PUENTE DE GRUA",
-    "ubicacion": "Dp1/Sector Estructura",
-    "sector": "ESTRUCTURA CORTE",
-    "puente": "PG-06",
-    "registro": "Puente grúa 6",
-    "izaje": false
-  },
-  {
-    "id": 137,
-    "nombre": "PG-07- PUENTE DE GRUA",
-    "nombre_odoo": "PG-07- PUENTE DE GRUA",
-    "ubicacion": "Dp1/LASER",
-    "sector": "CORTE LASER CHAPA",
-    "puente": "PG-07",
-    "registro": "Puente grúa 7",
-    "izaje": false
-  },
-  {
-    "id": 138,
-    "nombre": "PG-08- PUENTE DE GRUA",
-    "nombre_odoo": "PG-08- PUENTE DE GRUA",
-    "ubicacion": "Dp1/Sector Estructura",
-    "sector": "ESTRUCTURA PINTURA",
-    "puente": "PG-08",
-    "registro": "Puente grúa 8",
-    "izaje": false
-  },
-  {
-    "id": 139,
-    "nombre": "PG-09- PUENTE DE GRUA",
-    "nombre_odoo": "PG-09- PUENTE DE GRUA",
-    "ubicacion": "",
-    "sector": "DEPÓSITO CENTRAL",
-    "puente": "PG-09",
-    "registro": "Puente grúa 9",
-    "izaje": false
-  },
-  {
     "id": 24,
     "nombre": "004-MORSA BARBERO N° 5",
     "nombre_odoo": "004-MORSA BARBERO N° 5",
@@ -430,6 +390,16 @@
     "izaje": false
   },
   {
+    "id": 175,
+    "nombre": "180-PUNZONADORA HIDRAULICA",
+    "nombre_odoo": "180-PUNZONADORA HIDRAULICA",
+    "ubicacion": "Dp1/Chapa LC - Porton 5",
+    "sector": "ESTRUCTURA CORTE",
+    "puente": null,
+    "registro": null,
+    "izaje": false
+  },
+  {
     "id": 19,
     "nombre": "184- CORTADORA ALUMINIO",
     "nombre_odoo": "184- CORTADORA ALUMINIO",
@@ -485,6 +455,16 @@
     "nombre_odoo": "198-CORTADORA COMALL",
     "ubicacion": "",
     "sector": "ALUMINIO CORTE",
+    "puente": null,
+    "registro": null,
+    "izaje": false
+  },
+  {
+    "id": 176,
+    "nombre": "207-GUILLOTINA HIDRAULICA",
+    "nombre_odoo": "207-GUILLOTINA HIDRAULICA",
+    "ubicacion": "Dp1/Chapa LC - Porton 5",
+    "sector": "ESTRUCTURA CORTE",
     "puente": null,
     "registro": null,
     "izaje": false
@@ -575,6 +555,16 @@
     "nombre_odoo": "259-SOLDADORA MIG",
     "ubicacion": "",
     "sector": "ESTRUCTURA ARMADO",
+    "puente": null,
+    "registro": null,
+    "izaje": false
+  },
+  {
+    "id": 174,
+    "nombre": "265-Plegadora hidraulica",
+    "nombre_odoo": "265-Plegadora hidraulica",
+    "ubicacion": "Dp1/Chapa LC - Porton 5",
+    "sector": "",
     "puente": null,
     "registro": null,
     "izaje": false
@@ -1057,6 +1047,46 @@
     "sector": "",
     "puente": null,
     "registro": null,
+    "izaje": false
+  },
+  {
+    "id": 136,
+    "nombre": "PG-06- PUENTE DE GRUA",
+    "nombre_odoo": "PG-06- PUENTE DE GRUA",
+    "ubicacion": "Dp1/Sector Estructura",
+    "sector": "ESTRUCTURA CORTE",
+    "puente": "PG-06",
+    "registro": "Puente grúa 6",
+    "izaje": false
+  },
+  {
+    "id": 137,
+    "nombre": "PG-07- PUENTE DE GRUA",
+    "nombre_odoo": "PG-07- PUENTE DE GRUA",
+    "ubicacion": "Dp1/LASER",
+    "sector": "CORTE LASER CHAPA",
+    "puente": "PG-07",
+    "registro": "Puente grúa 7",
+    "izaje": false
+  },
+  {
+    "id": 138,
+    "nombre": "PG-08- PUENTE DE GRUA",
+    "nombre_odoo": "PG-08- PUENTE DE GRUA",
+    "ubicacion": "Dp1/Sector Estructura",
+    "sector": "ESTRUCTURA PINTURA",
+    "puente": "PG-08",
+    "registro": "Puente grúa 8",
+    "izaje": false
+  },
+  {
+    "id": 139,
+    "nombre": "PG-09- PUENTE DE GRUA",
+    "nombre_odoo": "PG-09- PUENTE DE GRUA",
+    "ubicacion": "",
+    "sector": "DEPÓSITO CENTRAL",
+    "puente": "PG-09",
+    "registro": "Puente grúa 9",
     "izaje": false
   },
   {
