@@ -54,6 +54,9 @@ function cuerpo(q, max = MAX_CUERPO) {
 
 const DATA_IMG = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/;
 const txt = (v, max = 4000) => String(v == null ? "" : v).trim().slice(0, max);
+export const ESTADOS_JORNADA = ["terminado", "en_proceso", "detenido_repuesto", "detenido_otro"];
+const ESTADOS_FINALES = ["Operativo", "Operativo con observaciones", "Fuera de servicio"];
+const jornadaDetenida = (j) => j === "detenido_repuesto" || j === "detenido_otro";
 
 let CATALOGO_EQUIPOS = EQUIPOS_ESTATICOS;
 let IDS_EQUIPOS = new Set(CATALOGO_EQUIPOS.map((e) => Number(e.id)));
@@ -74,7 +77,14 @@ export function validarFicha(b) {
   if (!IDS_EQUIPOS.has(Number(b.equipo_id))) e.push("Elegí un equipo de la lista de la parada de planta");
   if (!txt(b.tecnico)) e.push("Ingresá el nombre del técnico");
   if (!txt(b.problema)) e.push("Describí el problema reportado");
-  if (!["Operativo", "Operativo con observaciones", "Fuera de servicio"].includes(b.estado)) e.push("Elegí el estado final del equipo");
+  const jornada = txt(b.estado_jornada, 40);
+  if (!ESTADOS_JORNADA.includes(jornada)) e.push("Elegí el estado del equipo al finalizar la jornada");
+  if (jornadaDetenida(jornada) && !txt(b.pendiente_jornada)) e.push("Indicá los problemas encontrados o qué falta");
+  if (jornada === "terminado") {
+    if (!ESTADOS_FINALES.includes(b.estado)) e.push("Elegí el estado final del equipo");
+  } else if (b.estado && !ESTADOS_FINALES.includes(b.estado)) {
+    e.push("Elegí el estado final del equipo");
+  }
   if (!DATA_IMG.test(String(b.firma_tecnico || ""))) e.push("Falta la firma del técnico");
   if (b.fecha && !/^\d{4}-\d{2}-\d{2}$/.test(b.fecha)) e.push("Fecha inválida");
   const fotos = Array.isArray(b.fotos) ? b.fotos : [];
@@ -92,9 +102,16 @@ function normalizarFicha(b, usuario) {
     problema: txt(b.problema), hallazgos: txt(b.hallazgos),
     repuestos: (Array.isArray(b.repuestos) ? b.repuestos : []).slice(0, 50).map((r) => ({ nombre: txt(r.nombre, 300), cant: txt(r.cant, 30), obs: txt(r.obs, 500) })).filter((r) => r.nombre || r.cant || r.obs),
     tareas: txt(b.tareas),
+    estado_jornada: ESTADOS_JORNADA.includes(txt(b.estado_jornada, 40)) ? txt(b.estado_jornada, 40) : "",
+    pendiente_jornada: txt(b.pendiente_jornada),
+    aviso_gerente: Boolean(b.aviso_gerente),
     fotos: (Array.isArray(b.fotos) ? b.fotos : []).map((f) => ({ nombre: txt(f.nombre, 200) || "foto.jpg", datos: f.datos })),
-    vacio: txt(b.vacio, 40), carga: txt(b.carga, 40), resultado: txt(b.resultado, 40),
-    seguridad: txt(b.seguridad), estado: b.estado, firma_tecnico: b.firma_tecnico,
+    vacio: txt(b.estado_jornada, 40) === "terminado" ? txt(b.vacio, 40) : "",
+    carga: txt(b.estado_jornada, 40) === "terminado" ? txt(b.carga, 40) : "",
+    resultado: txt(b.estado_jornada, 40) === "terminado" ? txt(b.resultado, 40) : "",
+    seguridad: txt(b.estado_jornada, 40) === "terminado" ? txt(b.seguridad) : "",
+    estado: txt(b.estado_jornada, 40) === "terminado" ? (b.estado || "") : "",
+    firma_tecnico: b.firma_tecnico,
     enviado_cliente: txt(b.enviado, 20),
   };
 }
@@ -220,7 +237,9 @@ export function crearServidor(almacen, opciones = {}) {
         // El registro general recibe solo los datos que muestra.
         return json(r, 200, { fichas: fichas.map(f => ({
           numero: f.numero, equipo_id: f.equipo_id, equipo_nombre: f.equipo_nombre,
-          tecnico: f.tecnico, fecha: f.fecha, estado: f.estado,
+          tecnico: f.tecnico, fecha: f.fecha, estado: f.estado || "",
+          estado_jornada: f.estado_jornada || "", pendiente_jornada: f.pendiente_jornada || "",
+          aviso_gerente: Boolean(f.aviso_gerente),
           seguridad: f.seguridad, enviado: f.enviado,
           autorizacion: f.autorizacion ? {
             firma: Boolean(f.autorizacion.firma), decision: f.autorizacion.decision,

@@ -164,6 +164,7 @@ test('GET /api/equipos fusiona Odoo, cachea y cae al JSON estático si Odoo fall
     assert.equal(llamadas, 2);
     assert.equal(validarFicha({
       equipo_id: 201, tecnico: 'T', problema: 'P', estado: 'Operativo',
+      estado_jornada: 'terminado',
       firma_tecnico: 'data:image/png;base64,aaa',
     }).includes('Elegí un equipo de la lista de la parada de planta'), false);
   });
@@ -197,6 +198,7 @@ test('la ficha acepta las máquinas nuevas del catálogo estático', () => {
   for (const id of [174, 175, 176]) {
     const errores = validarFicha({
       equipo_id: id, tecnico: 'Técnico', problema: 'Prueba', estado: 'Operativo',
+      estado_jornada: 'terminado',
       firma_tecnico: 'data:image/png;base64,aaa',
     });
     assert.equal(errores.includes('Elegí un equipo de la lista de la parada de planta'), false);

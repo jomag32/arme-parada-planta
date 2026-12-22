@@ -152,13 +152,72 @@
     t.textContent = msg; t.classList.add('visible');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('visible'), 2600);
   }
+  const ETIQUETAS_JORNADA = {
+    terminado: 'Terminado',
+    en_proceso: 'En proceso',
+    detenido_repuesto: 'Detenido: falta repuesto',
+    detenido_otro: 'Detenido: otro motivo',
+  };
   function claseEstado(e) {
     if (e === 'Operativo') return 'ok';
     if (e === 'Operativo con observaciones') return 'obs';
     if (e === 'Fuera de servicio') return 'fuera';
     return 'pend';
   }
+  function etiquetaEstadoJornada(v) { return ETIQUETAS_JORNADA[v] || ''; }
+  function claseEstadoJornada(v) {
+    if (v === 'terminado') return 'ok';
+    if (v === 'en_proceso') return 'espera';
+    if (v === 'detenido_repuesto') return 'obs';
+    if (v === 'detenido_otro') return 'fuera';
+    return 'pend';
+  }
+  function mostrarBloquesCierre(estadoJornada) { return estadoJornada === 'terminado'; }
+  function pendienteJornadaObligatorio(estadoJornada) {
+    return estadoJornada === 'detenido_repuesto' || estadoJornada === 'detenido_otro';
+  }
+  function numeracionFormulario(estadoJornada) {
+    const terminado = mostrarBloquesCierre(estadoJornada);
+    let n = 6;
+    const nums = { jornada: 5, prueba: null, estadoFinal: null, fotos: null, firmas: null };
+    if (terminado) { nums.prueba = n++; nums.estadoFinal = n++; }
+    nums.fotos = n++;
+    nums.firmas = n;
+    return nums;
+  }
+  function payloadCierre(estadoJornada, datos) {
+    const d = datos || {};
+    if (mostrarBloquesCierre(estadoJornada)) {
+      return {
+        vacio: d.vacio || '', carga: d.carga || '', resultado: d.resultado || '',
+        seguridad: d.seguridad || '', estado: d.estado || '',
+      };
+    }
+    return { vacio: '', carga: '', resultado: '', seguridad: '', estado: '' };
+  }
+  function tieneDatosPrueba(f) {
+    return Boolean(f && (f.vacio || f.carga || f.resultado || f.seguridad || f.estado));
+  }
+  function mostrarBloquePruebaDetalle(f) {
+    if (!f) return false;
+    if (f.estado_jornada === 'terminado') return true;
+    if (!f.estado_jornada) return true;
+    return tieneDatosPrueba(f);
+  }
+  function tieneDatosJornada(f) {
+    return Boolean(f && (f.estado_jornada || f.pendiente_jornada || f.aviso_gerente));
+  }
   function chip(texto, clase) { return '<span class="chip ' + (clase || claseEstado(texto)) + '">' + esc(texto) + '</span>'; }
+  function chipEstadoFicha(f) {
+    if (f && f.estado) return chip(f.estado);
+    const etq = etiquetaEstadoJornada(f && f.estado_jornada);
+    if (etq) return chip(etq, claseEstadoJornada(f.estado_jornada));
+    return chip('Sin estado', 'pend');
+  }
+  window.ParadaPlantaFormulario = {
+    ETIQUETAS_JORNADA, mostrarBloquesCierre, pendienteJornadaObligatorio,
+    numeracionFormulario, payloadCierre, mostrarBloquePruebaDetalle, tieneDatosJornada,
+  };
   function estadoAutorizacion(f) {
     if (f.autorizacion && f.autorizacion.firma) return { txt: 'Autorizada', cls: 'ok' };
     if (f.autorizacion && f.autorizacion.decision === 'No autoriza') return { txt: 'No autorizada', cls: 'fuera' };
@@ -444,9 +503,10 @@
       '</div>';
   }
 
-  function radios(nombre, valores, clases) {
-    return '<div class="opciones' + (valores.length === 3 ? ' tres' : '') + '" data-grupo="' + nombre + '">' +
-      valores.map((v, i) => '<label class="opcion ' + ((clases && clases[i]) || '') + '"><input type="radio" name="' + nombre + '" value="' + esc(v) + '"><span>' + esc(v) + '</span></label>').join('') +
+  function radios(nombre, valores, clases, extraClase) {
+    const items = valores.map((v) => (v && typeof v === 'object') ? v : { valor: v, etiqueta: v });
+    return '<div class="opciones' + (items.length === 3 ? ' tres' : '') + (extraClase ? ' ' + extraClase : '') + '" data-grupo="' + nombre + '">' +
+      items.map((v, i) => '<label class="opcion ' + ((clases && clases[i]) || '') + '"><input type="radio" name="' + nombre + '" value="' + esc(v.valor) + '"><span>' + esc(v.etiqueta) + '</span></label>').join('') +
       '</div><div class="error-msg" data-error="' + nombre + '">Elegí una opción.</div>';
   }
 
@@ -492,26 +552,40 @@
       '<div class="campo"><label class="etq" for="tareas">Tareas realizadas</label><textarea id="tareas" style="min-height:110px"></textarea></div>' +
       '</div></section>' +
 
-      '<section class="tarjeta"><div class="cab"><h2><span class="num">5</span>Fotos</h2></div><div class="cuerpo">' +
-      '<p class="ayuda" style="margin-top:0">Sacá fotos con la cámara del teléfono o elegilas de la galería.</p>' +
-      '<div class="fotos" id="fotos">' +
-      '<label class="cargar-foto"><input type="file" id="input-fotos" accept="image/*" capture="environment" multiple><span class="ico">📷</span><span>Agregar fotos</span></label>' +
-      '</div>' +
+      '<section class="tarjeta" id="sec-jornada"><div class="cab"><h2><span class="num" id="num-jornada">5</span>Estado del equipo al finalizar la jornada</h2></div><div class="cuerpo">' +
+      '<div class="campo"><label class="etq">Estado al finalizar la jornada <span class="req">*</span></label>' +
+      radios('estado_jornada', [
+        { valor: 'terminado', etiqueta: 'Terminado' },
+        { valor: 'en_proceso', etiqueta: 'En proceso' },
+        { valor: 'detenido_repuesto', etiqueta: 'Detenido: falta repuesto' },
+        { valor: 'detenido_otro', etiqueta: 'Detenido: otro motivo' },
+      ], ['ok', '', 'obs', 'fuera'], 'jornada') + '</div>' +
+      '<div class="campo"><label class="etq" for="pendiente-jornada">Problemas encontrados / qué falta <span class="req" id="req-pendiente" hidden>*</span></label>' +
+      '<textarea id="pendiente-jornada" placeholder="Qué queda pendiente o qué lo bloquea"></textarea>' +
+      '<div class="error-msg" data-error="pendiente-jornada">Indicá los problemas encontrados o qué falta.</div></div>' +
+      '<div class="campo"><label class="casilla"><input type="checkbox" id="aviso-gerente"><span>Ya avisé al gerente del área</span></label></div>' +
       '</div></section>' +
 
-      '<section class="tarjeta"><div class="cab"><h2><span class="num">6</span>Prueba y puesta en marcha</h2></div><div class="cuerpo">' +
+      '<section class="tarjeta" id="sec-prueba" hidden><div class="cab"><h2><span class="num" id="num-prueba">6</span>Prueba y puesta en marcha</h2></div><div class="cuerpo">' +
       '<div class="campo"><label class="etq">Prueba en vacío</label>' + radios('vacio', ['OK', 'No conforme', 'No aplica']) + '</div>' +
       '<div class="campo"><label class="etq">Prueba en carga</label>' + radios('carga', ['OK', 'No conforme', 'No aplica']) + '</div>' +
       '<div class="campo"><label class="etq">Resultado</label>' + radios('resultado', ['Satisfactorio', 'Con observaciones', 'No satisfactorio']) + '</div>' +
       '<div class="campo"><label class="etq" for="seguridad">Observaciones de seguridad</label><textarea id="seguridad"></textarea></div>' +
       '</div></section>' +
 
-      '<section class="tarjeta"><div class="cab"><h2><span class="num">7</span>Estado final del equipo</h2></div><div class="cuerpo">' +
+      '<section class="tarjeta" id="sec-estado-final" hidden><div class="cab"><h2><span class="num" id="num-estado-final">7</span>Estado final del equipo</h2></div><div class="cuerpo">' +
       '<div class="campo"><label class="etq">Estado <span class="req">*</span></label>' +
       radios('estado', ['Operativo', 'Operativo con observaciones', 'Fuera de servicio'], ['ok', 'obs', 'fuera']) + '</div>' +
       '</div></section>' +
 
-      '<section class="tarjeta"><div class="cab"><h2><span class="num">8</span>Firmas</h2></div><div class="cuerpo">' +
+      '<section class="tarjeta" id="sec-fotos"><div class="cab"><h2><span class="num" id="num-fotos">6</span>Fotos</h2></div><div class="cuerpo">' +
+      '<p class="ayuda" style="margin-top:0">Sacá fotos con la cámara del teléfono o elegilas de la galería.</p>' +
+      '<div class="fotos" id="fotos">' +
+      '<label class="cargar-foto"><input type="file" id="input-fotos" accept="image/*" capture="environment" multiple><span class="ico">📷</span><span>Agregar fotos</span></label>' +
+      '</div>' +
+      '</div></section>' +
+
+      '<section class="tarjeta" id="sec-firmas"><div class="cab"><h2><span class="num" id="num-firmas">7</span>Firmas</h2></div><div class="cuerpo">' +
       '<div class="campo"><label class="etq">Técnico <span class="req">*</span></label>' +
       '<div class="firma-caja" id="firma-tecnico"><canvas></canvas><div class="linea"></div><div class="pista">Firmá con el dedo</div></div>' +
       '<div class="firma-barra"><span class="ayuda">La firma queda guardada como imagen en la ficha.</span><button type="button" class="btn chico" id="btn-limpiar-firma">Borrar firma</button></div>' +
@@ -578,6 +652,33 @@
     $('btn-cancelar').onclick = () => { location.hash = '#inicio'; };
     if ($('btn-cambiar-usuario')) $('btn-cambiar-usuario').onclick = () => { guardarSesion(null); ruta(); };
 
+    function jornadaElegida() {
+      return (app.querySelector('input[name=estado_jornada]:checked') || {}).value || '';
+    }
+    function actualizarJornada() {
+      const jornada = jornadaElegida();
+      const terminado = mostrarBloquesCierre(jornada);
+      const nums = numeracionFormulario(jornada);
+      $('sec-prueba').hidden = !terminado;
+      $('sec-estado-final').hidden = !terminado;
+      $('num-jornada').textContent = String(nums.jornada);
+      if (terminado) {
+        $('num-prueba').textContent = String(nums.prueba);
+        $('num-estado-final').textContent = String(nums.estadoFinal);
+      }
+      $('num-fotos').textContent = String(nums.fotos);
+      $('num-firmas').textContent = String(nums.firmas);
+      const pendOblig = pendienteJornadaObligatorio(jornada);
+      $('req-pendiente').hidden = !pendOblig;
+      if (!pendOblig) {
+        $('pendiente-jornada').classList.remove('invalido');
+        const errPend = app.querySelector('[data-error="pendiente-jornada"]');
+        if (errPend) errPend.classList.remove('visible');
+      }
+    }
+    app.querySelectorAll('input[name=estado_jornada]').forEach((r) => r.addEventListener('change', actualizarJornada));
+    actualizarJornada();
+
     $('form-ficha').onsubmit = async (ev) => {
       ev.preventDefault();
       const errores = [];
@@ -593,10 +694,17 @@
       if (combo) combo.classList.toggle('invalido', equipoInvalido);
       marcar($('tecnico'), 'tecnico', !$('tecnico').value.trim());
       marcar($('problema'), 'problema', !$('problema').value.trim());
-      const estado = (app.querySelector('input[name=estado]:checked') || {}).value || '';
+      const jornada = jornadaElegida();
+      const gJornada = app.querySelector('[data-grupo=estado_jornada]');
+      gJornada.classList.toggle('grupo-invalido', !jornada);
+      marcar(null, 'estado_jornada', !jornada);
+      const faltaPendiente = pendienteJornadaObligatorio(jornada) && !$('pendiente-jornada').value.trim();
+      marcar($('pendiente-jornada'), 'pendiente-jornada', faltaPendiente);
+      const terminado = mostrarBloquesCierre(jornada);
+      const estado = terminado ? ((app.querySelector('input[name=estado]:checked') || {}).value || '') : '';
       const gEstado = app.querySelector('[data-grupo=estado]');
-      gEstado.classList.toggle('grupo-invalido', !estado);
-      marcar(null, 'estado', !estado);
+      gEstado.classList.toggle('grupo-invalido', terminado && !estado);
+      marcar(null, 'estado', terminado && !estado);
       const faltaFirma = firma.vacia();
       marcar(null, 'firma', faltaFirma);
       $('firma-tecnico').style.borderColor = faltaFirma ? 'var(--rojo)' : '';
@@ -613,6 +721,10 @@
       })).filter(r => r.nombre || r.cant || r.obs);
       const val = (n) => (app.querySelector('input[name=' + n + ']:checked') || {}).value || '';
       const e = equipoPorId($('equipo').value);
+      const cierre = payloadCierre(jornada, {
+        vacio: val('vacio'), carga: val('carga'), resultado: val('resultado'),
+        seguridad: $('seguridad').value.trim(), estado,
+      });
       const ficha = {
         id: 'f' + Date.now() + Math.random().toString(36).slice(2, 6),
         numero: await numeroSiguiente(),
@@ -625,10 +737,13 @@
         hallazgos: $('hallazgos').value.trim(),
         repuestos,
         tareas: $('tareas').value.trim(),
+        estado_jornada: jornada,
+        pendiente_jornada: $('pendiente-jornada').value.trim(),
+        aviso_gerente: $('aviso-gerente').checked,
         fotos: fotos.slice(),
-        vacio: val('vacio'), carga: val('carga'), resultado: val('resultado'),
-        seguridad: $('seguridad').value.trim(),
-        estado,
+        vacio: cierre.vacio, carga: cierre.carga, resultado: cierre.resultado,
+        seguridad: cierre.seguridad,
+        estado: cierre.estado,
         firma_tecnico: firma.datos(),
         enviado: ahoraLocalDT(),
         autorizacion: null,
@@ -651,7 +766,8 @@
     app.innerHTML = '<div class="tarjeta"><div class="cuerpo exito">' +
       '<div class="tick">✓</div>' +
       '<h1>Ficha ' + esc(f.numero) + ' enviada</h1>' +
-      '<p><b>' + esc(nombreEquipo(f)) + '</b> · ' + chip(f.estado) + '</p>' +
+      '<p><b>' + esc(nombreEquipo(f)) + '</b> · ' + chipEstadoFicha(f) +
+      (f.estado && f.estado_jornada ? ' ' + chip(etiquetaEstadoJornada(f.estado_jornada), claseEstadoJornada(f.estado_jornada)) : '') + '</p>' +
       '<p class="subtitulo">Queda pendiente la autorización de ' + esc(RESPONSABLE) + '.</p>' +
       '<div class="aviso" style="text-align:left">' + (ESTADO.odoo_conectado ? 'La ficha quedó guardada en Odoo.' : esc(textoGuardado())) + '</div>' +
       '<div class="acciones-fila" style="justify-content:center">' +
@@ -682,6 +798,7 @@
     const a = estadoAutorizacion(f);
     const partes = [];
     if (f.seguridad) partes.push(f.seguridad);
+    if (f.pendiente_jornada) partes.push(f.pendiente_jornada);
     partes.push(a.txt === 'Autorizada' ? 'Autorizada por ' + RESPONSABLE : a.txt);
     return partes.join(' · ');
   }
@@ -695,12 +812,12 @@
     const filaHtml = (r) => {
       if (r.pendiente) return '<tr class="pendiente"><td>' + r.n + '</td><td>' + esc(r.equipo) + '<div class="ayuda">' + esc(r.nombre) + '</div></td><td></td><td></td><td>' + chip('Pendiente', 'pend') + '</td><td></td><td></td></tr>';
       const f = r.f, a = estadoAutorizacion(f);
-      return '<tr><td>' + r.n + '</td><td>' + esc(r.equipo) + (r.nombre ? '<div class="ayuda">' + esc(r.nombre) + '</div>' : '') + '<div class="ayuda">' + esc(f.numero) + '</div></td><td>' + esc(f.tecnico) + '</td><td>' + fFecha(f.fecha) + '</td><td>' + chip(f.estado) + '</td><td>' + (f.autorizacion && f.autorizacion.firma ? esc(fFechaHora(f.autorizacion.fecha_hora)) : chip(a.txt, a.cls)) + '</td><td>' + esc(obsRegistro(f)) + '</td></tr>';
+      return '<tr><td>' + r.n + '</td><td>' + esc(r.equipo) + (r.nombre ? '<div class="ayuda">' + esc(r.nombre) + '</div>' : '') + '<div class="ayuda">' + esc(f.numero) + '</div></td><td>' + esc(f.tecnico) + '</td><td>' + fFecha(f.fecha) + '</td><td>' + chipEstadoFicha(f) + '</td><td>' + (f.autorizacion && f.autorizacion.firma ? esc(fFechaHora(f.autorizacion.fecha_hora)) : chip(a.txt, a.cls)) + '</td><td>' + esc(obsRegistro(f)) + '</td></tr>';
     };
     const cardHtml = (r) => {
       if (r.pendiente) return '<div class="reg-card"><div class="cab-r"><b>' + r.n + '. ' + esc(r.equipo) + '</b>' + chip('Pendiente', 'pend') + '</div><div class="ayuda">' + esc(r.nombre) + '</div></div>';
       const f = r.f, a = estadoAutorizacion(f);
-      return '<div class="reg-card"><div class="cab-r"><b>' + r.n + '. ' + esc(r.equipo) + '</b>' + chip(f.estado) + '</div>' +
+      return '<div class="reg-card"><div class="cab-r"><b>' + r.n + '. ' + esc(r.equipo) + '</b>' + chipEstadoFicha(f) + '</div>' +
         '<dl><dt>Ficha</dt><dd>' + esc(f.numero) + '</dd><dt>Técnico</dt><dd>' + esc(f.tecnico) + '</dd>' +
         '<dt>Fecha diagnóstico</dt><dd>' + fFecha(f.fecha) + '</dd>' +
         '<dt>Fecha puesta en marcha</dt><dd>' + (f.autorizacion && f.autorizacion.firma ? esc(fFechaHora(f.autorizacion.fecha_hora)) : chip(a.txt, a.cls)) + '</dd>' +
@@ -738,7 +855,9 @@
         const a = estadoAutorizacion(f);
         return '<a class="item-ficha" href="#rodrigo/' + esc(f.id) + '"><div class="l1"><b>' + esc(f.numero) + ' · ' + esc(nombreEquipo(f)) + '</b>' + chip(a.txt, a.cls) + '</div>' +
           '<div class="l2">Técnico: ' + esc(f.tecnico) + ' · ' + fFecha(f.fecha) + ' ' + esc(f.horario || '') + ' · ' + (f.cant_fotos != null ? f.cant_fotos : (f.fotos || []).length) + ' foto(s)</div>' +
-          '<div style="margin-top:6px">' + chip(f.estado) + '</div></a>';
+          '<div style="margin-top:6px">' + chipEstadoFicha(f) +
+          (f.estado && etiquetaEstadoJornada(f.estado_jornada) ? ' ' + chip(etiquetaEstadoJornada(f.estado_jornada), claseEstadoJornada(f.estado_jornada)) : '') +
+          '</div></a>';
       }).join('') + '</div>' : '<div class="tarjeta"><div class="cuerpo" style="color:var(--gris)">No hay fichas en esta lista.</div></div>');
     app.querySelectorAll('.filtros button').forEach(b => b.onclick = () => { filtroRodrigo = b.dataset.f; vistaRodrigo(); });
     const btnSalir = document.getElementById('btn-salir-rodrigo');
@@ -764,7 +883,9 @@
     const puedeFirmar = !(aut && aut.firma);
     app.innerHTML = '<p style="margin:0 0 6px"><a href="#rodrigo">← Volver a la lista</a></p>' +
       '<h1>' + esc(f.numero) + ' · ' + esc(nombreEquipo(f)) + '</h1>' +
-      '<p class="subtitulo">' + chip(f.estado) + ' ' + chip(a.txt, a.cls) + '</p>' +
+      '<p class="subtitulo">' + chipEstadoFicha(f) +
+      (f.estado && etiquetaEstadoJornada(f.estado_jornada) ? ' ' + chip(etiquetaEstadoJornada(f.estado_jornada), claseEstadoJornada(f.estado_jornada)) : '') +
+      ' ' + chip(a.txt, a.cls) + '</p>' +
 
       '<section class="tarjeta"><div class="cab"><h2>Datos generales</h2></div><div class="cuerpo detalle"><dl>' +
       dato('Equipo / Máquina', nombreEquipo(f)) + dato('N° de ficha', f.numero) + dato('Ubicación en planta', f.ubicacion) +
@@ -774,10 +895,15 @@
       dato('Problema reportado', f.problema) + dato('Hallazgos / diagnóstico del técnico', f.hallazgos) + '</dl></div></section>' +
       '<section class="tarjeta"><div class="cab"><h2>Repuestos y materiales utilizados</h2></div><div class="cuerpo">' + reps + '</div></section>' +
       '<section class="tarjeta"><div class="cab"><h2>Tareas realizadas</h2></div><div class="cuerpo" style="white-space:pre-wrap">' + (f.tareas ? esc(f.tareas) : '<span style="color:var(--gris)">—</span>') + '</div></section>' +
+      (tieneDatosJornada(f) ? '<section class="tarjeta"><div class="cab"><h2>Estado del equipo al finalizar la jornada</h2></div><div class="cuerpo detalle"><dl>' +
+        '<dt>Estado al finalizar la jornada</dt><dd>' + (etiquetaEstadoJornada(f.estado_jornada) ? chip(etiquetaEstadoJornada(f.estado_jornada), claseEstadoJornada(f.estado_jornada)) : '<span style="color:var(--gris)">—</span>') + '</dd>' +
+        (f.pendiente_jornada ? dato('Problemas encontrados / qué falta', f.pendiente_jornada) : '') +
+        '<dt>Avisó al gerente del área</dt><dd>' + (f.aviso_gerente ? 'Sí' : 'No') + '</dd>' +
+        '</dl></div></section>' : '') +
       '<section class="tarjeta"><div class="cab"><h2>Fotos</h2></div><div class="cuerpo">' + fotos + '</div></section>' +
-      '<section class="tarjeta"><div class="cab"><h2>Prueba y puesta en marcha</h2></div><div class="cuerpo detalle"><dl>' +
+      (mostrarBloquePruebaDetalle(f) ? '<section class="tarjeta"><div class="cab"><h2>Prueba y puesta en marcha</h2></div><div class="cuerpo detalle"><dl>' +
       dato('Prueba en vacío', f.vacio) + dato('Prueba en carga', f.carga) + dato('Resultado', f.resultado) + dato('Observaciones de seguridad', f.seguridad) +
-      '<dt>Estado final del equipo</dt><dd>' + chip(f.estado) + '</dd>' + '</dl></div></section>' +
+      '<dt>Estado final del equipo</dt><dd>' + (f.estado ? chip(f.estado) : '<span style="color:var(--gris)">—</span>') + '</dd>' + '</dl></div></section>' : '') +
       '<section class="tarjeta"><div class="cab"><h2>Firmas</h2></div><div class="cuerpo"><div class="firmas2">' +
       '<div class="bloque"><div class="t">Técnico</div><img class="firma-img" src="' + f.firma_tecnico + '" alt="Firma del técnico"><div style="margin-top:6px">' + esc(f.tecnico) + '</div><div class="ayuda">Enviada el ' + esc(fFechaHora(f.enviado)) + '</div></div>' +
       bloqueAut + '</div></div></section>' +

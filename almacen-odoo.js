@@ -9,8 +9,29 @@ const PROYECTO_ID = 477;
 const SEL_ESTADO = { "Operativo": "operativo", "Operativo con observaciones": "operativo_obs", "Fuera de servicio": "fuera_servicio" };
 const SEL_PRUEBA = { "OK": "ok", "No conforme": "no_conforme", "No aplica": "no_aplica" };
 const SEL_RESULTADO = { "Satisfactorio": "satisfactorio", "Con observaciones": "con_observaciones", "No satisfactorio": "no_satisfactorio" };
+export const ESTADOS_JORNADA_ODOO = ["terminado", "en_proceso", "detenido_repuesto", "detenido_otro"];
 const inv = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
 const INV_ESTADO = inv(SEL_ESTADO), INV_PRUEBA = inv(SEL_PRUEBA), INV_RESULTADO = inv(SEL_RESULTADO);
+const textoOdoo = (v) => (v == null || v === false ? "" : String(v));
+export function estadoJornadaDesdeOdoo(v) {
+  const s = textoOdoo(v);
+  return ESTADOS_JORNADA_ODOO.includes(s) ? s : "";
+}
+export function mapearJornadaOdoo(r = {}) {
+  return {
+    estado_jornada: estadoJornadaDesdeOdoo(r.x_estado_jornada),
+    pendiente_jornada: textoOdoo(r.x_pendiente_jornada),
+    aviso_gerente: Boolean(r.x_aviso_gerente),
+  };
+}
+export function valoresJornadaOdoo(d = {}) {
+  const jornada = estadoJornadaDesdeOdoo(d.estado_jornada);
+  return {
+    x_estado_jornada: jornada || false,
+    x_pendiente_jornada: textoOdoo(d.pendiente_jornada),
+    x_aviso_gerente: Boolean(d.aviso_gerente),
+  };
+}
 
 const b64 = (dataUrl) => { const m = /^data:image\/[a-z0-9+.-]+;base64,(.*)$/is.exec(String(dataUrl || "")); return m ? m[1] : false; };
 const mimeDe = (dataUrl) => { const m = /^data:(image\/[a-z0-9+.-]+);base64,/i.exec(String(dataUrl || "")); return m ? m[1].toLowerCase() : "image/jpeg"; };
@@ -53,12 +74,14 @@ function crearRpc() {
   };
 }
 
-const CAMPOS = [
+export const CAMPOS_FICHA_ODOO = [
   "id", "x_name", "x_equipo_id", "x_ubicacion", "x_fecha", "x_horario", "x_tecnico", "x_motivo",
-  "x_problema", "x_hallazgos", "x_tareas", "x_prueba_vacio", "x_prueba_carga", "x_resultado",
+  "x_problema", "x_hallazgos", "x_tareas", "x_estado_jornada", "x_pendiente_jornada", "x_aviso_gerente",
+  "x_prueba_vacio", "x_prueba_carga", "x_resultado",
   "x_obs_seguridad", "x_estado_final", "x_enviado", "x_estado_autorizacion", "x_aut_decision",
   "x_aut_responsable", "x_aut_fecha_hora", "x_aut_obs", "x_repuesto_ids", "x_foto_ids",
 ];
+const CAMPOS = CAMPOS_FICHA_ODOO;
 
 export function crearAlmacenOdoo() {
   const ejecutar = crearRpc();
@@ -92,6 +115,7 @@ export function crearAlmacenOdoo() {
       equipo_id: r.x_equipo_id ? r.x_equipo_id[0] : null, equipo_nombre: r.x_equipo_id ? r.x_equipo_id[1] : "",
       ubicacion: r.x_ubicacion || "", fecha: r.x_fecha || "", horario: r.x_horario || "", tecnico: r.x_tecnico || "", motivo: r.x_motivo || "",
       problema: r.x_problema || "", hallazgos: r.x_hallazgos || "", tareas: r.x_tareas || "",
+      ...mapearJornadaOdoo(r),
       repuestos: reps.map((x) => ({ nombre: x.x_nombre || "", cant: x.x_cantidad ? String(x.x_cantidad) : "", obs: x.x_observacion || "" })),
       fotos, cant_fotos: idsAdj.length,
       vacio: INV_PRUEBA[r.x_prueba_vacio] || "", carga: INV_PRUEBA[r.x_prueba_carga] || "", resultado: INV_RESULTADO[r.x_resultado] || "",
@@ -125,8 +149,9 @@ export function crearAlmacenOdoo() {
         x_name: numero,
         x_equipo_id: d.equipo_id, x_proyecto_id: PROYECTO_ID, x_ubicacion: d.ubicacion, x_fecha: d.fecha || false, x_horario: d.horario,
         x_tecnico: d.tecnico, x_motivo: d.motivo, x_problema: d.problema, x_hallazgos: d.hallazgos, x_tareas: d.tareas,
+        ...valoresJornadaOdoo(d),
         x_prueba_vacio: SEL_PRUEBA[d.vacio] || false, x_prueba_carga: SEL_PRUEBA[d.carga] || false, x_resultado: SEL_RESULTADO[d.resultado] || false,
-        x_obs_seguridad: d.seguridad, x_estado_final: SEL_ESTADO[d.estado], x_firma_tecnico: b64(d.firma_tecnico),
+        x_obs_seguridad: d.seguridad, x_estado_final: SEL_ESTADO[d.estado] || false, x_firma_tecnico: b64(d.firma_tecnico),
         x_enviado: aUtc(d.enviado_cliente) || new Date().toISOString().slice(0, 19).replace("T", " "),
         x_estado_autorizacion: "espera",
         x_repuesto_ids: d.repuestos.map((x) => [0, 0, { x_nombre: x.nombre, x_cantidad: parseFloat(String(x.cant).replace(",", ".")) || 0, x_observacion: x.obs }]),

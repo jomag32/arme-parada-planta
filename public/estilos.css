@@ -28,6 +28,7 @@ h2{font-size:15px;margin:0;letter-spacing:.03em;text-transform:uppercase}
 .subtitulo{color:var(--gris);font-size:14px;margin:0 0 12px}
 
 .tarjeta{background:var(--superficie);border:1px solid var(--borde);border-radius:var(--radio);margin:0 0 14px;overflow:hidden}
+.tarjeta[hidden]{display:none}
 .tarjeta.con-combo{overflow:visible}
 .tarjeta > .cab{background:var(--marca-clara);color:var(--marca-oscura);padding:10px 14px;border-bottom:1px solid var(--borde);display:flex;justify-content:space-between;align-items:center;gap:8px;border-radius:calc(var(--radio) - 1px) calc(var(--radio) - 1px) 0 0}
 .tarjeta > .cuerpo{padding:12px 14px}
@@ -50,6 +51,9 @@ input[readonly]{background:var(--marca-clara);color:var(--marca-oscura)}
 
 .opciones{display:grid;grid-template-columns:1fr;gap:8px}
 .opciones.tres{grid-template-columns:repeat(3,1fr)}
+.opciones.jornada{grid-template-columns:1fr}
+.casilla{display:flex;align-items:center;gap:10px;min-height:var(--toque);font-weight:600;font-size:14px;cursor:pointer}
+.casilla input{width:22px;height:22px;margin:0;accent-color:var(--marca);flex:0 0 auto}
 .opcion{position:relative}
 .opcion input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
 .opcion span{display:flex;align-items:center;justify-content:center;text-align:center;min-height:var(--toque);padding:8px 6px;border:1.5px solid var(--borde-control);border-radius:10px;background:#fff;font-weight:600;font-size:14px;line-height:1.2}
@@ -184,6 +188,7 @@ table.registro tr.pendiente td{color:var(--gris)}
   main{padding:20px 20px 30px}
   h1{font-size:26px}
   .opciones.tres{max-width:560px}
+  .opciones.jornada{grid-template-columns:1fr 1fr;max-width:640px}
   .acciones{flex-direction:row;justify-content:flex-end}
   .acciones .btn{min-width:200px}
   .resumen{grid-template-columns:repeat(4,1fr)}
