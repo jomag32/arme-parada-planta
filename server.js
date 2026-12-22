@@ -21,11 +21,13 @@ import { fileURLToPath } from "node:url";
 import { crearAlmacenLocal } from "./almacen-local.js";
 import { crearAlmacenOdoo } from "./almacen-odoo.js";
 import { crearFuenteUsuariosLocal, crearFuenteUsuariosOdoo, crearGestorAcceso, ErrorAcceso } from "./usuarios-parada.js";
+import { catalogoEstaticoOrdenado, leerCatalogoEstatico } from "./equipos-catalogo.js";
 
 const RAIZ = path.dirname(fileURLToPath(import.meta.url));
 const PUBLICO = path.join(RAIZ, "public");
-const EQUIPOS = JSON.parse(fs.readFileSync(path.join(PUBLICO, "datos", "equipos.json"), "utf8"));
-const IDS_EQUIPOS = new Set(EQUIPOS.map((e) => Number(e.id)));
+const EQUIPOS_ESTATICOS = catalogoEstaticoOrdenado(leerCatalogoEstatico());
+const CACHE_EQUIPOS_MS = 5 * 60 * 1000;
+const TIMEOUT_EQUIPOS_MS = 8000;
 const TIPO = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json; charset=utf-8" };
 const MAX_CUERPO = 25e6;
 const MAX_FOTOS = 10;
@@ -53,6 +55,20 @@ function cuerpo(q, max = MAX_CUERPO) {
 const DATA_IMG = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/;
 const txt = (v, max = 4000) => String(v == null ? "" : v).trim().slice(0, max);
 
+let CATALOGO_EQUIPOS = EQUIPOS_ESTATICOS;
+let IDS_EQUIPOS = new Set(CATALOGO_EQUIPOS.map((e) => Number(e.id)));
+
+export function catalogoEquiposActual() {
+  return CATALOGO_EQUIPOS;
+}
+
+export function actualizarCatalogoEquipos(lista) {
+  if (!Array.isArray(lista) || !lista.length) return CATALOGO_EQUIPOS;
+  CATALOGO_EQUIPOS = lista;
+  IDS_EQUIPOS = new Set(CATALOGO_EQUIPOS.map((e) => Number(e.id)));
+  return CATALOGO_EQUIPOS;
+}
+
 export function validarFicha(b) {
   const e = [];
   if (!IDS_EQUIPOS.has(Number(b.equipo_id))) e.push("Elegí un equipo de la lista de la parada de planta");
@@ -68,7 +84,7 @@ export function validarFicha(b) {
 }
 
 function normalizarFicha(b, usuario) {
-  const eq = EQUIPOS.find((x) => Number(x.id) === Number(b.equipo_id));
+  const eq = CATALOGO_EQUIPOS.find((x) => Number(x.id) === Number(b.equipo_id));
   return {
     equipo_id: Number(b.equipo_id), equipo_nombre: eq.nombre,
     ubicacion: txt(b.ubicacion, 300), fecha: b.fecha || "", horario: txt(b.horario, 5),
@@ -112,6 +128,44 @@ export function crearServidor(almacen, opciones = {}) {
   if (almacen.nombre === "odoo" && !opciones.secreto && !process.env.SESION_SECRETO) {
     throw new Error("Falta SESION_SECRETO para modo producción con Odoo");
   }
+
+  const cacheMs = Number(opciones.cacheEquiposMs ?? CACHE_EQUIPOS_MS);
+  const timeoutMs = Number(opciones.timeoutEquiposMs ?? TIMEOUT_EQUIPOS_MS);
+  let cacheEquipos = { lista: null, fuente: "estatico", ts: 0 };
+
+  function conTimeout(promesa, ms) {
+    let t;
+    const timeout = new Promise((_, mal) => {
+      t = setTimeout(() => mal(Object.assign(new Error("Tiempo de espera agotado al leer equipos"), { codigo: 504 })), ms);
+    });
+    return Promise.race([promesa, timeout]).finally(() => clearTimeout(t));
+  }
+
+  async function obtenerCatalogoEquipos({ refresh = false } = {}) {
+    const ahora = Date.now();
+    if (!refresh && cacheEquipos.lista && (ahora - cacheEquipos.ts) < cacheMs) {
+      return { equipos: cacheEquipos.lista, fuente: cacheEquipos.fuente, cache: true };
+    }
+    const fallback = () => {
+      const lista = EQUIPOS_ESTATICOS;
+      actualizarCatalogoEquipos(lista);
+      cacheEquipos = { lista, fuente: "estatico", ts: Date.now() };
+      return { equipos: lista, fuente: "estatico", cache: false };
+    };
+    if (typeof almacen.listarEquipos !== "function") return fallback();
+    try {
+      const lista = await conTimeout(Promise.resolve().then(() => almacen.listarEquipos()), timeoutMs);
+      if (!Array.isArray(lista) || !lista.length) return fallback();
+      actualizarCatalogoEquipos(lista);
+      const fuente = almacen.nombre === "odoo" ? "odoo" : "estatico";
+      cacheEquipos = { lista, fuente, ts: Date.now() };
+      return { equipos: lista, fuente, cache: false };
+    } catch (e) {
+      console.error("Catálogo de equipos: se usa el JSON estático.", e && e.message);
+      return fallback();
+    }
+  }
+
   return http.createServer(async (q, r) => {
     aplicarCors(q, r);
     if (q.method === "OPTIONS") { r.writeHead(204); return r.end(); }
@@ -122,6 +176,11 @@ export function crearServidor(almacen, opciones = {}) {
 
       if (p === "/api/estado" && q.method === "GET")
         return json(r, 200, { almacen: almacen.nombre, odoo_conectado: almacen.nombre === "odoo", fuente_usuarios: gestor.fuente, responsable: "Rodrigo González" });
+
+      if (p === "/api/equipos" && q.method === "GET") {
+        const refresh = u.searchParams.get("refresh") === "1";
+        return json(r, 200, await obtenerCatalogoEquipos({ refresh }));
+      }
 
       if (p === "/api/usuarios" && q.method === "GET") {
         return json(r, 200, { usuarios: await gestor.listarUsuarios() });
@@ -144,6 +203,7 @@ export function crearServidor(almacen, opciones = {}) {
         if (!usuario) return;
         const b = await cuerpo(q);
         b.tecnico = usuario.nombre;
+        await obtenerCatalogoEquipos();
         const err = validarFicha(b);
         if (err.length) return json(r, 422, { errores: err });
         const f = await almacen.crear(normalizarFicha(b, usuario));
