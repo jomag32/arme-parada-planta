@@ -30,9 +30,16 @@ export function crearAlmacenLocal(dir) {
     const ext = path.extname(nom).slice(1);
     return "data:image/" + (ext === "jpg" ? "jpeg" : ext) + ";base64," + fs.readFileSync(f).toString("base64");
   };
-  const resumen = (f) => ({ ...f, fotos: (f.fotos || []).map((x) => ({ nombre: x.nombre })), firma_tecnico: undefined, autorizacion: f.autorizacion ? { ...f.autorizacion, firma: f.autorizacion.firma_archivo ? true : null } : null, cant_fotos: (f.fotos || []).length });
-  const completo = (f, sinAdjuntos) => sinAdjuntos ? resumen(f) : ({
+  const conJornada = (f) => ({
     ...f,
+    estado_jornada: f.estado_jornada || "",
+    pendiente_jornada: f.pendiente_jornada || "",
+    aviso_gerente: Boolean(f.aviso_gerente),
+    estado: f.estado || "",
+  });
+  const resumen = (f) => ({ ...conJornada(f), fotos: (f.fotos || []).map((x) => ({ nombre: x.nombre })), firma_tecnico: undefined, autorizacion: f.autorizacion ? { ...f.autorizacion, firma: f.autorizacion.firma_archivo ? true : null } : null, cant_fotos: (f.fotos || []).length });
+  const completo = (f, sinAdjuntos) => sinAdjuntos ? resumen(f) : ({
+    ...conJornada(f),
     fotos: (f.fotos || []).map((x) => ({ nombre: x.nombre, datos: leerAdj(f.id, x.archivo) })),
     firma_tecnico: leerAdj(f.id, f.firma_tecnico_archivo),
     autorizacion: f.autorizacion ? { ...f.autorizacion, firma: f.autorizacion.firma_archivo ? leerAdj(f.id, f.autorizacion.firma_archivo) : null } : null,
@@ -49,6 +56,10 @@ export function crearAlmacenLocal(dir) {
       const { fotos, firma_tecnico, ...resto } = datos;
       const f = {
         id, numero: pad(n), ...resto,
+        estado_jornada: resto.estado_jornada || "",
+        pendiente_jornada: resto.pendiente_jornada || "",
+        aviso_gerente: Boolean(resto.aviso_gerente),
+        estado: resto.estado || "",
         fotos: fotos.map((x, i) => ({ nombre: x.nombre, archivo: escribirAdj(id, "foto_" + (i + 1), x.datos) })),
         firma_tecnico_archivo: escribirAdj(id, "firma_tecnico", firma_tecnico),
         enviado: datos.enviado_cliente || new Date().toISOString().slice(0, 16),
