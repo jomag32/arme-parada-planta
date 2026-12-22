@@ -277,7 +277,7 @@
     return '<div class="combo-equipo" id="combo-equipo">' +
       '<input type="hidden" id="equipo" name="equipo" value="' + (e ? esc(String(e.id)) : '') + '">' +
       '<div class="combo-control">' +
-      '<input type="text" id="equipo-buscar" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="equipo-lista" autocomplete="off" spellcheck="false" placeholder="Escribí para buscar por nombre, sector o código…" value="' + (e ? esc(e.nombre) : '') + '">' +
+      '<input type="text" id="equipo-buscar" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="equipo-lista" autocomplete="off" spellcheck="false" placeholder="Buscar equipo, sector o código…" value="' + (e ? esc(e.nombre) : '') + '">' +
       '<button type="button" class="combo-limpiar" id="equipo-limpiar" aria-label="Limpiar búsqueda"' + (e ? '' : ' hidden') + '>✕</button>' +
       '</div>' +
       '<ul id="equipo-lista" class="combo-lista" role="listbox" hidden></ul>' +
